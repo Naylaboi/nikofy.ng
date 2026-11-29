@@ -17,9 +17,10 @@ if (process.env.SENDGRID_API_KEY) {
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_URL && process.env.DATABASE_URL.includes('localhost')
-    ? false
-    : { rejectUnauthorized: false },
+  ssl:
+    process.env.DATABASE_URL && process.env.DATABASE_URL.includes('localhost')
+      ? false
+      : { rejectUnauthorized: false },
 });
 
 app.use(cors({ origin: true, credentials: true }));
@@ -40,6 +41,7 @@ async function initDatabase() {
       passcode_hash TEXT,
       kyc_tier VARCHAR(20) NOT NULL DEFAULT 'TIER_1',
       kyc_status VARCHAR(32) NOT NULL DEFAULT 'Unverified',
+      kyc_id_number VARCHAR(32),
       account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
       date_of_birth VARCHAR(32),
       totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
@@ -99,7 +101,7 @@ async function initDatabase() {
 }
 
 // ============================================================================
-// HELPERS & BASE32 TOTP VERIFIER (NO EXTRA EXTERNAL LIB NEEDED)
+// BASE32 & RFC 6238 TOTP HELPERS
 // ============================================================================
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -166,6 +168,9 @@ function verifyTotpToken(secretBase32, token, window = 1) {
   return false;
 }
 
+// ============================================================================
+// SHARED WALLET, KYC & SECURITY HELPERS
+// ============================================================================
 function makeRef(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 }
@@ -265,13 +270,25 @@ async function verifyPasscodeIfSet(client, userId, passcode) {
   return bcrypt.compare(String(passcode).trim(), hash);
 }
 
-async function verifyTotpIfEnabled(client, userId, totpCode) {
+async function verifyTotpRequirement(client, userId, totpCode, options = {}) {
+  const { requireEvenIfDisabled = false } = options;
   const { rows } = await client.query(
     `SELECT totp_enabled, totp_secret FROM users WHERE id = $1`,
     [userId]
   );
   const u = rows[0];
-  if (!u || !u.totp_enabled) return { ok: true };
+  if (!u) return { ok: false, error: 'User not found.' };
+
+  if (!u.totp_enabled && !requireEvenIfDisabled) {
+    return { ok: true };
+  }
+  if (!u.totp_enabled && requireEvenIfDisabled) {
+    return {
+      ok: false,
+      requiresTotpSetup: true,
+      error: 'Enable 6-digit Google Authenticator (2FA) first to perform this action.',
+    };
+  }
   if (!totpCode || !verifyTotpToken(u.totp_secret, totpCode, 1)) {
     return {
       ok: false,
@@ -283,12 +300,16 @@ async function verifyTotpIfEnabled(client, userId, totpCode) {
 }
 
 // ============================================================================
-// HEALTH & SESSION SNAPSHOT
+// HEALTH, SESSION & LEDGER
 // ============================================================================
 app.get('/api/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');
-    return res.json({ ok: true, message: 'Nikofy.ng backend healthy', timestamp: new Date().toISOString() });
+    return res.json({
+      ok: true,
+      message: 'Nikofy.ng backend healthy',
+      timestamp: new Date().toISOString(),
+    });
   } catch (err) {
     return res.status(500).json({ ok: false, error: 'Database connection check failed.' });
   }
@@ -300,7 +321,8 @@ app.get('/api/me', authRequired, async (req, res) => {
     await ensureDefaultWallets(client, req.userId);
     const kycState = await applyAutoFreezeRules(client, req.userId);
     const { rows } = await client.query(
-      `SELECT id, email, phone, username, kyc_tier, kyc_status, account_status, date_of_birth, totp_enabled,
+      `SELECT id, email, phone, username, kyc_tier, kyc_status, account_status,
+              date_of_birth, totp_enabled,
               (passcode_hash IS NOT NULL OR pin_hash IS NOT NULL) AS has_passcode
        FROM users WHERE id = $1`,
       [req.userId]
@@ -331,6 +353,23 @@ app.get('/api/me', authRequired, async (req, res) => {
     return res.status(500).json({ ok: false, error: 'Failed to load profile.' });
   } finally {
     client.release();
+  }
+});
+
+app.get('/api/ledger', authRequired, async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query?.limit || 50), 1), 200);
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, status, meta_json, created_at
+       FROM ledger_entries
+       WHERE user_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT $2`,
+      [req.userId, limit]
+    );
+    return res.json({ ok: true, entries: rows, transactions: rows });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: 'Failed to fetch transaction history.' });
   }
 });
 
@@ -366,7 +405,9 @@ app.post('/api/auth/otp/send', async (req, res) => {
     return res.json({
       ok: true,
       message: `6-digit verification code sent to ${email}.`,
-      ...(process.env.NODE_ENV !== 'production' && !process.env.SENDGRID_API_KEY ? { devCode: code } : {}),
+      ...(process.env.NODE_ENV !== 'production' && !process.env.SENDGRID_API_KEY
+        ? { devCode: code }
+        : {}),
     });
   } catch (err) {
     return res.status(500).json({ ok: false, error: 'Could not send verification OTP.' });
@@ -407,9 +448,10 @@ app.post('/api/auth/otp/verify', async (req, res) => {
     let user = userRows[0];
 
     if (!user) {
-      const baseHandle = (requestedUsername || email.split('@')[0] || 'nikofy_user')
-        .replace(/[^a-z0-9_]/g, '')
-        .slice(0, 24) || 'nikofy_user';
+      const baseHandle =
+        (requestedUsername || email.split('@')[0] || 'nikofy_user')
+          .replace(/[^a-z0-9_]/g, '')
+          .slice(0, 24) || 'nikofy_user';
       const uniqueHandle = `${baseHandle}_${crypto.randomInt(100, 999)}`;
       const randomPassHash = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
       const { rows: created } = await client.query(
@@ -449,7 +491,7 @@ app.post('/api/auth/otp/verify', async (req, res) => {
 });
 
 // ============================================================================
-// PASSCODE & GOOGLE AUTHENTICATOR (2FA / TOTP)
+// PASSCODE, 2FA (TOTP) & PROTECTED SECURITY UPDATES
 // ============================================================================
 app.post('/api/security/passcode/set', authRequired, async (req, res) => {
   const passcode = String(req.body?.passcode || '').trim();
@@ -484,7 +526,9 @@ app.post('/api/security/passcode/verify', authRequired, async (req, res) => {
 
 app.post('/api/security/totp/setup', authRequired, async (req, res) => {
   try {
-    const { rows } = await pool.query(`SELECT email, totp_secret FROM users WHERE id = $1`, [req.userId]);
+    const { rows } = await pool.query(`SELECT email, totp_secret FROM users WHERE id = $1`, [
+      req.userId,
+    ]);
     if (!rows.length) return res.status(404).json({ ok: false, error: 'User not found.' });
 
     const secret = rows[0].totp_secret || generateBase32Secret(20);
@@ -506,9 +550,11 @@ app.post('/api/security/totp/setup', authRequired, async (req, res) => {
 
 app.post('/api/security/totp/verify', authRequired, async (req, res) => {
   const code = String(req.body?.code || '').trim();
-  const enable = Boolean(req.body?.enable);
+  const enable = req.body?.enable === undefined ? true : Boolean(req.body?.enable);
   try {
-    const { rows } = await pool.query(`SELECT totp_secret FROM users WHERE id = $1`, [req.userId]);
+    const { rows } = await pool.query(`SELECT totp_secret FROM users WHERE id = $1`, [
+      req.userId,
+    ]);
     const secret = rows[0]?.totp_secret;
     if (!verifyTotpToken(secret, code, 1)) {
       return res.status(400).json({ ok: false, error: 'Invalid 6-digit Google Authenticator code.' });
@@ -517,6 +563,82 @@ app.post('/api/security/totp/verify', authRequired, async (req, res) => {
     return res.json({ ok: true, totpEnabled: enable });
   } catch (err) {
     return res.status(500).json({ ok: false, error: '2FA verification error.' });
+  }
+});
+
+app.post('/api/security/update', authRequired, async (req, res) => {
+  const { newPassword, newEmail, newPhone, newPin, newPasscode, totpCode, code, totp } =
+    req.body || {};
+  const finalTotp = totpCode || code || totp || '';
+  const targetPin = newPin || newPasscode;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const totpCheck = await verifyTotpRequirement(client, req.userId, finalTotp, {
+      requireEvenIfDisabled: true,
+    });
+    if (!totpCheck.ok) {
+      await client.query('ROLLBACK');
+      return res.status(401).json(totpCheck);
+    }
+
+    const updates = [];
+    const params = [];
+    let idx = 1;
+
+    if (newPassword) {
+      if (String(newPassword).length < 6) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Password must be at least 6 characters.' });
+      }
+      const pwHash = await bcrypt.hash(String(newPassword), 10);
+      updates.push(`password_hash = $${idx++}`);
+      params.push(pwHash);
+    }
+
+    if (newEmail) {
+      const cleanEmail = String(newEmail).trim().toLowerCase();
+      if (!cleanEmail.includes('@')) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Invalid email address.' });
+      }
+      updates.push(`email = $${idx++}`);
+      params.push(cleanEmail);
+    }
+
+    if (newPhone !== undefined) {
+      updates.push(`phone = $${idx++}`);
+      params.push(String(newPhone || '').trim() || null);
+    }
+
+    if (targetPin !== undefined) {
+      const cleanPin = String(targetPin).trim();
+      if (!/^[0-9]{4}$/.test(cleanPin)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Withdrawal PIN must be 4 digits.' });
+      }
+      const pinHash = await bcrypt.hash(cleanPin, 10);
+      updates.push(`pin_hash = $${idx++}`);
+      params.push(pinHash);
+      updates.push(`passcode_hash = $${idx++}`);
+      params.push(pinHash);
+    }
+
+    if (!updates.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'No profile or security fields supplied.' });
+    }
+
+    params.push(req.userId);
+    await client.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${idx}`, params);
+    await client.query('COMMIT');
+    return res.json({ ok: true, message: 'Security settings updated.' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Failed to update security settings.' });
+  } finally {
+    client.release();
   }
 });
 
@@ -536,7 +658,10 @@ app.post('/api/kyc/verify', authRequired, async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Enter a valid 11-digit BVN or NIN.' });
   }
   if (requestedTier === 'TIER_2' && !selfieImage) {
-    return res.status(400).json({ ok: false, error: 'Selfie photo is required for Tier 2 (NIN) verification.' });
+    return res.status(400).json({
+      ok: false,
+      error: 'Selfie photo is required for Tier 2 (NIN) verification.',
+    });
   }
 
   const client = await pool.connect();
@@ -552,19 +677,18 @@ app.post('/api/kyc/verify', authRequired, async (req, res) => {
     }
 
     const existingTier = rows[0].kyc_tier;
-    const finalTier = existingTier === 'TIER_2' && requestedTier === 'TIER_1'
-      ? 'TIER_2'
-      : requestedTier;
-    const finalAccountStatus = finalTier === 'TIER_2' ? 'ACTIVE' : 'ACTIVE';
+    const finalTier =
+      existingTier === 'TIER_2' && requestedTier === 'TIER_1' ? 'TIER_2' : requestedTier;
 
     await client.query(
       `UPDATE users
        SET kyc_tier = $1,
            kyc_status = 'Verified',
-           account_status = $2,
+           kyc_id_number = $2,
+           account_status = 'ACTIVE',
            date_of_birth = COALESCE(NULLIF($3, ''), date_of_birth)
        WHERE id = $4`,
-      [finalTier, finalAccountStatus, dateOfBirth, req.userId]
+      [finalTier, idNumber, dateOfBirth, req.userId]
     );
 
     const kycState = await applyAutoFreezeRules(client, req.userId);
@@ -606,7 +730,10 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
     );
     if (uRows[0]?.account_status === 'FROZEN') {
       await client.query('ROLLBACK');
-      return res.status(403).json({ ok: false, error: 'Account is frozen. Upgrade to Tier 2 (NIN) to trade.' });
+      return res.status(403).json({
+        ok: false,
+        error: 'Account is frozen. Upgrade to Tier 2 (NIN) to trade.',
+      });
     }
 
     const scale = ['BTC', 'ETH', 'BNB', 'SOL'].includes(asset) ? 1e6 : 1e2;
@@ -721,7 +848,9 @@ app.post('/api/ngn/deposit/verify', authRequired, async (req, res) => {
     await client.query('BEGIN');
     await ensureDefaultWallets(client, req.userId);
 
-    const existing = await client.query(`SELECT id FROM ledger_entries WHERE reference = $1`, [reference]);
+    const existing = await client.query(`SELECT id FROM ledger_entries WHERE reference = $1`, [
+      reference,
+    ]);
     if (existing.rows.length) {
       await client.query('ROLLBACK');
       return res.json({ ok: true, reference, message: 'Deposit already recorded.' });
@@ -752,13 +881,17 @@ app.post('/api/ngn/deposit/verify', authRequired, async (req, res) => {
   }
 });
 
-app.post('/api/ngn/withdraw', authRequired, async (req, res) => {
-  const { bankCode, bankName, accountNumber, accountName, amountKobo, feeKobo, passcode, totpCode, code, totp } = req.body || {};
-  const finalTotp = totpCode || code || totp || '';
-  const totalMinor = Number(amountKobo || 0) + Number(feeKobo || 3000);
+app.post('/api/p2p/transfer', authRequired, async (req, res) => {
+  const recipientQuery = String(req.body?.recipient || '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase();
+  const asset = String(req.body?.asset || 'NGN').toUpperCase();
+  const amount = Number(req.body?.amount || 0);
+  const passcode = req.body?.passcode;
 
-  if (!/^[0-9]{10}$/.test(String(accountNumber || '')) || !(Number(amountKobo) >= 100000)) {
-    return res.status(400).json({ ok: false, error: 'Valid 10-digit account number and minimum ₦1,000 required.' });
+  if (!recipientQuery || !(amount > 0)) {
+    return res.status(400).json({ ok: false, error: 'Recipient and positive amount required.' });
   }
 
   const client = await pool.connect();
@@ -770,7 +903,114 @@ app.post('/api/ngn/withdraw', authRequired, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Invalid 4-digit passcode.' });
     }
 
-    const totpCheck = await verifyTotpIfEnabled(client, req.userId, finalTotp);
+    const { rows: recRows } = await client.query(
+      `SELECT id, username, email FROM users WHERE LOWER(username) = $1 OR LOWER(email) = $1 LIMIT 1`,
+      [recipientQuery]
+    );
+    if (!recRows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ ok: false, error: 'Recipient account not found.' });
+    }
+    const recipient = recRows[0];
+    if (recipient.id === req.userId) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'Cannot send P2P transfer to yourself.' });
+    }
+
+    await ensureDefaultWallets(client, req.userId);
+    await ensureDefaultWallets(client, recipient.id);
+
+    const scale = ['BTC', 'ETH', 'BNB', 'SOL'].includes(asset) ? 1e6 : 1e2;
+    const minor = Math.round(amount * scale);
+    if (!(minor > 0)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'Transfer amount too small.' });
+    }
+
+    const debit = await client.query(
+      `UPDATE wallets SET balance_minor = balance_minor - $1
+       WHERE user_id = $2 AND asset = $3 AND balance_minor >= $1`,
+      [minor, req.userId, asset]
+    );
+    if (debit.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: `Insufficient ${asset} balance.` });
+    }
+
+    await client.query(
+      `UPDATE wallets SET balance_minor = balance_minor + $1
+       WHERE user_id = $2 AND asset = $3`,
+      [minor, recipient.id, asset]
+    );
+
+    const outRef = makeRef('P2POUT');
+    const inRef = makeRef('P2PIN');
+    const amtLabel = asset === 'NGN' ? formatNgn(amount) : `${amount} ${asset}`;
+    const ngnImpact = asset === 'NGN' ? amount : 0;
+
+    await client.query(
+      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn)
+       VALUES ($1, $2, 'P2P_SEND', $3, $4, $5, $6)`,
+      [
+        req.userId,
+        outRef,
+        `P2P Sent to @${recipient.username}`,
+        recipient.email,
+        `-${amtLabel}`,
+        -ngnImpact,
+      ]
+    );
+    await client.query(
+      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn)
+       VALUES ($1, $2, 'P2P_RECEIVE', 'P2P Received', $3, $4, $5)`,
+      [recipient.id, inRef, `From user #${req.userId}`, `+${amtLabel}`, ngnImpact]
+    );
+
+    await applyAutoFreezeRules(client, recipient.id);
+    await client.query('COMMIT');
+    return res.json({ ok: true, reference: outRef, recipient: recipient.username });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'P2P transfer failed.' });
+  } finally {
+    client.release();
+  }
+});
+
+app.post('/api/ngn/withdraw', authRequired, async (req, res) => {
+  const {
+    bankCode,
+    bankName,
+    accountNumber,
+    accountName,
+    amountKobo,
+    feeKobo,
+    passcode,
+    totpCode,
+    code,
+    totp,
+  } = req.body || {};
+  const finalTotp = totpCode || code || totp || '';
+  const totalMinor = Number(amountKobo || 0) + Number(feeKobo || 3000);
+
+  if (!/^[0-9]{10}$/.test(String(accountNumber || '')) || !(Number(amountKobo) >= 100000)) {
+    return res
+      .status(400)
+      .json({ ok: false, error: 'Valid 10-digit account number and minimum ₦1,000 required.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const pinOk = await verifyPasscodeIfSet(client, req.userId, passcode);
+    if (!pinOk) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'Invalid 4-digit passcode.' });
+    }
+
+    const totpCheck = await verifyTotpRequirement(client, req.userId, finalTotp, {
+      requireEvenIfDisabled: true,
+    });
     if (!totpCheck.ok) {
       await client.query('ROLLBACK');
       return res.status(401).json(totpCheck);
@@ -812,14 +1052,26 @@ app.post('/api/ngn/withdraw', authRequired, async (req, res) => {
 });
 
 app.post('/api/crypto/withdraw', authRequired, async (req, res) => {
-  const { asset, network, destinationAddress, amountMinor, gasFeeMinor, passcode, totpCode, code, totp } = req.body || {};
+  const {
+    asset,
+    network,
+    destinationAddress,
+    amountMinor,
+    gasFeeMinor,
+    passcode,
+    totpCode,
+    code,
+    totp,
+  } = req.body || {};
   const finalTotp = totpCode || code || totp || '';
   const sym = String(asset || 'USDT').toUpperCase();
   const balKey = sym === 'USDC' ? 'USDT' : sym;
   const totalMinor = Number(amountMinor || 0) + Number(gasFeeMinor || 0);
 
   if (!destinationAddress || !(totalMinor > 0)) {
-    return res.status(400).json({ ok: false, error: 'Destination address and positive amount required.' });
+    return res
+      .status(400)
+      .json({ ok: false, error: 'Destination address and positive amount required.' });
   }
 
   const client = await pool.connect();
@@ -831,7 +1083,9 @@ app.post('/api/crypto/withdraw', authRequired, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Invalid 4-digit passcode.' });
     }
 
-    const totpCheck = await verifyTotpIfEnabled(client, req.userId, finalTotp);
+    const totpCheck = await verifyTotpRequirement(client, req.userId, finalTotp, {
+      requireEvenIfDisabled: true,
+    });
     if (!totpCheck.ok) {
       await client.query('ROLLBACK');
       return res.status(401).json(totpCheck);
@@ -872,7 +1126,62 @@ app.post('/api/crypto/withdraw', authRequired, async (req, res) => {
 });
 
 // ============================================================================
-// GIFT CARDS PORTAL ENDPOINTS
+// BILL PAYMENTS (AIRTIME, DATA, ELECTRICITY & TV)
+// ============================================================================
+app.post('/api/bills/pay', authRequired, async (req, res) => {
+  const { category, provider, customerId, planCode, amountNgn, passcode } = req.body || {};
+  const amt = Number(amountNgn || 0);
+  if (!category || !provider || !customerId || !(amt > 0)) {
+    return res.status(400).json({ ok: false, error: 'Bill category, provider, account/phone, and amount required.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const pinOk = await verifyPasscodeIfSet(client, req.userId, passcode);
+    if (!pinOk) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'Invalid 4-digit passcode.' });
+    }
+
+    const minor = Math.round(amt * 100);
+    const debit = await client.query(
+      `UPDATE wallets SET balance_minor = balance_minor - $1
+       WHERE user_id = $2 AND asset = 'NGN' AND balance_minor >= $1`,
+      [minor, req.userId]
+    );
+    if (debit.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'Insufficient NGN balance for bill payment.' });
+    }
+
+    const ref = makeRef('BILL');
+    await client.query(
+      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, meta_json)
+       VALUES ($1, $2, 'BILL_PAYMENT', $3, $4, $5, $6, $7)`,
+      [
+        req.userId,
+        ref,
+        `${String(provider).toUpperCase()} (${String(category).toUpperCase()})`,
+        `${customerId}${planCode ? ` • ${planCode}` : ''}`,
+        `-${formatNgn(amt)}`,
+        -amt,
+        JSON.stringify({ category, provider, customerId, planCode, amountNgn: amt }),
+      ]
+    );
+
+    await client.query('COMMIT');
+    return res.json({ ok: true, reference: ref, amountNgn: amt });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Bill payment failed.' });
+  } finally {
+    client.release();
+  }
+});
+
+// ============================================================================
+// GIFT CARDS PORTAL & GAMING COINS TOP-UP (+10% COMMISSION)
 // ============================================================================
 app.post('/api/gift-cards/submit', authRequired, async (req, res) => {
   const {
@@ -975,17 +1284,16 @@ app.post('/api/gift-cards/:reference/approve', authRequired, async (req, res) =>
   }
 });
 
-// ============================================================================
-// GAMING COINS TOP-UP ENDPOINT (+10% COMMISSION)
-// ============================================================================
 app.post('/api/gaming/topup', authRequired, async (req, res) => {
   const { gameCode, packCode, packName, playerId, serverId, baseNgn, passcode } = req.body || {};
   const cleanBase = Number(baseNgn || 0);
   if (!gameCode || !playerId || !(cleanBase > 0)) {
-    return res.status(400).json({ ok: false, error: 'Game, Player ID, and pack price are required.' });
+    return res
+      .status(400)
+      .json({ ok: false, error: 'Game, Player ID, and pack price are required.' });
   }
 
-  const commissionNgn = Math.round(cleanBase * 0.10);
+  const commissionNgn = Math.round(cleanBase * 0.1);
   const totalNgn = cleanBase + commissionNgn;
   const totalMinor = Math.round(totalNgn * 100);
 
@@ -1005,7 +1313,9 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
     );
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ ok: false, error: 'Insufficient NGN balance for gaming top-up.' });
+      return res
+        .status(400)
+        .json({ ok: false, error: 'Insufficient NGN balance for gaming top-up.' });
     }
 
     const ref = makeRef('GAME');
@@ -1019,7 +1329,16 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
         `${gameCode} • ID: ${playerId}`,
         `-${formatNgn(totalNgn)}`,
         -totalNgn,
-        JSON.stringify({ gameCode, packCode, packName, playerId, serverId, baseNgn: cleanBase, commissionNgn, totalNgn }),
+        JSON.stringify({
+          gameCode,
+          packCode,
+          packName,
+          playerId,
+          serverId,
+          baseNgn: cleanBase,
+          commissionNgn,
+          totalNgn,
+        }),
       ]
     );
 
