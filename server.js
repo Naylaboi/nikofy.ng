@@ -357,7 +357,7 @@ app.get('/api/me', authRequired, async (req, res) => {
 });
 
 app.get('/api/ledger', authRequired, async (req, res) => {
-  const limit = Math.min(Math.max(Number(req.query?.limit || 50), 1), 200);
+  const limit = Math.min(Math.max(Number(req.query?.limit || 100), 1), 300);
   try {
     const { rows } = await pool.query(
       `SELECT id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, status, meta_json, created_at
@@ -1132,7 +1132,9 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
   const { category, provider, customerId, planCode, amountNgn, passcode } = req.body || {};
   const amt = Number(amountNgn || 0);
   if (!category || !provider || !customerId || !(amt > 0)) {
-    return res.status(400).json({ ok: false, error: 'Bill category, provider, account/phone, and amount required.' });
+    return res
+      .status(400)
+      .json({ ok: false, error: 'Bill category, provider, account/phone, and amount required.' });
   }
 
   const client = await pool.connect();
@@ -1284,6 +1286,26 @@ app.post('/api/gift-cards/:reference/approve', authRequired, async (req, res) =>
   }
 });
 
+// Hook ready for tomorrow's live gaming supplier API integration
+async function dispatchLiveGamingTopup({ gameCode, packCode, playerId, serverId, ref }) {
+  if (!process.env.GAMING_API_URL || !process.env.GAMING_API_KEY) {
+    return { liveMode: false, providerStatus: 'QUEUED_FOR_LIVE_PROVIDER' };
+  }
+  const resp = await fetch(`${process.env.GAMING_API_URL}/topup`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${process.env.GAMING_API_KEY}`,
+    },
+    body: JSON.stringify({ gameCode, packCode, playerId, serverId, reference: ref }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data?.message || 'Live gaming provider rejected top-up');
+  }
+  return { liveMode: true, providerStatus: 'DELIVERED', providerData: data };
+}
+
 app.post('/api/gaming/topup', authRequired, async (req, res) => {
   const { gameCode, packCode, packName, playerId, serverId, baseNgn, passcode } = req.body || {};
   const cleanBase = Number(baseNgn || 0);
@@ -1319,6 +1341,14 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
     }
 
     const ref = makeRef('GAME');
+    const providerResult = await dispatchLiveGamingTopup({
+      gameCode,
+      packCode,
+      playerId,
+      serverId,
+      ref,
+    });
+
     await client.query(
       `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, meta_json)
        VALUES ($1, $2, 'GAMING_TOPUP', $3, $4, $5, $6, $7)`,
@@ -1338,6 +1368,7 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
           baseNgn: cleanBase,
           commissionNgn,
           totalNgn,
+          ...providerResult,
         }),
       ]
     );
@@ -1349,10 +1380,11 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
       baseNgn: cleanBase,
       commissionNgn,
       totalNgn,
+      ...providerResult,
     });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'Gaming top-up failed.' });
+    return res.status(500).json({ ok: false, error: err.message || 'Gaming top-up failed.' });
   } finally {
     client.release();
   }
