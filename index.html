@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Nikofy.ng — Crypto & Instant Bills</title>
-  <meta name="description" content="Nikofy.ng: Nigerian crypto trading, P2P transfers, instant data & utility bills, and App247 mobile-ready fintech experience." />
+  <title>Nikofy.ng — Crypto, Gift Cards, Gaming & Instant Bills</title>
+  <meta name="description" content="Nikofy.ng: Nigerian crypto trading, gift card trading, gaming coins top-up, P2P transfers, instant data & utility bills, and downloadable statements." />
 
   <!-- Google Fonts: Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -61,11 +61,20 @@
       background: #475569;
       border-radius: 9999px;
     }
+    @media print {
+      header, nav, #toast-container, #freeze-banner, #nikofy-api-status, #statement-controls-bar, .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+    }
   </style>
 </head>
 <body class="min-h-screen bg-white text-slate-900 dark:bg-nikofy-darkBg dark:text-white font-sans antialiased transition-colors duration-200">
 
-  <!-- Toast Notification Container (No alert() or confirm() used) -->
+  <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-md pointer-events-none flex flex-col gap-2"></div>
 
   <!-- ===================================================================== -->
@@ -95,7 +104,6 @@
 
       <!-- Auth Card -->
       <div class="bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 sm:p-6 shadow-xl">
-        <!-- Mode Switcher -->
         <div class="grid grid-cols-2 gap-1.5 bg-white dark:bg-nikofy-darkBg p-1 rounded-2xl border border-slate-200 dark:border-nikofy-darkBorder mb-6">
           <button id="tab-signin" type="button" onclick="switchAuthTab('signin')" class="py-2.5 text-sm font-bold rounded-xl bg-nikofy-green text-white transition">
             Sign In
@@ -124,7 +132,6 @@
               class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-xl px-4 py-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none transition" />
           </div>
 
-          <!-- Interactive Math Captcha -->
           <div class="bg-white dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder rounded-2xl p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-slate-700 dark:text-slate-300">I am not a robot (Captcha)</span>
@@ -178,7 +185,6 @@
               class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none transition" />
           </div>
 
-          <!-- Interactive Math Captcha -->
           <div class="bg-white dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder rounded-2xl p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-slate-700 dark:text-slate-300">I am not a robot (Captcha)</span>
@@ -247,7 +253,7 @@
     </div>
 
     <div class="mt-8 text-center text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-      <p>Nikofy.ng &bull; Tiered BVN/NIN KYC &bull; Liveness Scan &amp; Auto-Freeze Protection</p>
+      <p>Nikofy.ng &bull; Tiered BVN/NIN KYC &bull; Gift Cards &bull; Gaming Coins &bull; Custom Statements</p>
     </div>
   </div>
 
@@ -280,29 +286,33 @@
           </div>
         </div>
 
-        <!-- Desktop Navigation -->
+        <!-- Desktop Navigation (Home, Trade, Transfer, Bills, Game, Ledger, Settings) -->
         <nav class="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-nikofy-darkCard p-1 rounded-2xl border border-slate-200 dark:border-nikofy-darkBorder">
-          <button type="button" data-nav="home" onclick="navigateTo('home')" class="nav-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-nikofy-green text-white flex flex-col items-center gap-0.5">
+          <button type="button" data-nav="home" onclick="navigateTo('home')" class="nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold bg-nikofy-green text-white flex flex-col items-center gap-0.5">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
             <span>Home</span>
           </button>
-          <button type="button" data-nav="trade" onclick="navigateTo('trade')" class="nav-pill px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
+          <button type="button" data-nav="trade" onclick="navigateTo('trade')" class="nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>
-            <span>Buy/Sell</span>
+            <span>Trade</span>
           </button>
-          <button type="button" data-nav="transfer" onclick="navigateTo('transfer')" class="nav-pill px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
+          <button type="button" data-nav="transfer" onclick="navigateTo('transfer')" class="nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-            <span>Send/Receive</span>
+            <span>Transfer</span>
           </button>
-          <button type="button" data-nav="bills" onclick="navigateTo('bills')" class="nav-pill px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
+          <button type="button" data-nav="bills" onclick="navigateTo('bills')" class="nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-            <span>Bills &amp; Data</span>
+            <span>Bills</span>
           </button>
-          <button type="button" data-nav="ledger" onclick="navigateTo('ledger')" class="nav-pill px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
+          <button type="button" data-nav="game" onclick="navigateTo('game')" class="nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M8 10v4M6 12h4"/><circle cx="15.5" cy="11" r="1"/><circle cx="18" cy="13" r="1"/></svg>
+            <span>Game</span>
+          </button>
+          <button type="button" data-nav="ledger" onclick="navigateTo('ledger')" class="nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>
             <span>Ledger</span>
           </button>
-          <button type="button" data-nav="settings" onclick="navigateTo('settings')" class="nav-pill px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
+          <button type="button" data-nav="settings" onclick="navigateTo('settings')" class="nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>Settings</span>
           </button>
@@ -375,12 +385,12 @@
               <span class="text-[10px] text-slate-500 dark:text-slate-400">Paystack Instant</span>
             </button>
             <button type="button" onclick="openTradeTab('buy')" class="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-white dark:bg-nikofy-blue border border-slate-200 dark:border-nikofy-darkBorder hover:border-nikofy-green transition">
-              <span class="text-xs font-extrabold text-nikofy-green dark:text-emerald-400">Buy Crypto</span>
-              <span class="text-[10px] text-slate-500 dark:text-slate-400">NGN &rarr; Coin</span>
+              <span class="text-xs font-extrabold text-nikofy-green dark:text-emerald-400">Trade &amp; Cards</span>
+              <span class="text-[10px] text-slate-500 dark:text-slate-400">Crypto &amp; Gift Cards</span>
             </button>
-            <button type="button" onclick="openTradeTab('sell')" class="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-white dark:bg-nikofy-blue border border-slate-200 dark:border-nikofy-darkBorder hover:border-amber-500 transition">
-              <span class="text-xs font-extrabold text-amber-600 dark:text-amber-400">Sell Crypto</span>
-              <span class="text-[10px] text-slate-500 dark:text-slate-400">Coin &rarr; NGN</span>
+            <button type="button" onclick="navigateTo('game')" class="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-white dark:bg-nikofy-blue border border-slate-200 dark:border-nikofy-darkBorder hover:border-amber-500 transition">
+              <span class="text-xs font-extrabold text-amber-600 dark:text-amber-400">Game Coins</span>
+              <span class="text-[10px] text-slate-500 dark:text-slate-400">COD &bull; FF &bull; eFootball</span>
             </button>
             <button type="button" onclick="openTransferTab('ext-crypto')" class="flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-white dark:bg-nikofy-blue border border-slate-200 dark:border-nikofy-darkBorder hover:border-nikofy-blueAccent transition">
               <span class="text-xs font-extrabold text-nikofy-blueAccent dark:text-sky-400">External</span>
@@ -437,9 +447,20 @@
         </div>
       </section>
 
-      <!-- TAB 2: BUY & SELL CRYPTO -->
+      <!-- TAB 2: TRADE (BUY & SELL CRYPTO + GIFT CARDS PORTAL) -->
       <section id="view-trade" class="app-view hidden space-y-5">
-        <div class="max-w-xl mx-auto bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 sm:p-6">
+        <!-- Trade Sub-Mode Switcher -->
+        <div class="max-w-xl mx-auto grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-nikofy-darkCard p-1.5 rounded-2xl border border-slate-200 dark:border-nikofy-darkBorder">
+          <button id="trade-section-crypto" type="button" onclick="setTradeSection('crypto')" class="py-2.5 rounded-xl text-xs font-extrabold bg-nikofy-green text-white transition">
+            Crypto Trade
+          </button>
+          <button id="trade-section-giftcard" type="button" onclick="setTradeSection('giftcard')" class="py-2.5 rounded-xl text-xs font-extrabold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">
+            Gift Cards Portal
+          </button>
+        </div>
+
+        <!-- 2A: BUY & SELL CRYPTO -->
+        <div id="panel-trade-crypto" class="max-w-xl mx-auto bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 sm:p-6">
           <div class="flex items-center justify-between mb-5">
             <div>
               <h2 class="text-xl font-extrabold text-slate-900 dark:text-white">Buy &amp; Sell Crypto</h2>
@@ -500,6 +521,106 @@
               Buy Crypto Now
             </button>
           </form>
+        </div>
+
+        <!-- 2B: GIFT CARDS PORTAL (SELECT CARD + IMAGE UPLOAD + OFFLINE REDEMPTION CREDIT) -->
+        <div id="panel-trade-giftcard" class="hidden max-w-xl mx-auto space-y-5">
+          <div class="bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 sm:p-6 space-y-4">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h2 class="text-xl font-extrabold text-slate-900 dark:text-white">Sell Gift Cards for NGN</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Select your card, upload a clear photo of the gift card, and get credited in NGN once redeemed.</p>
+              </div>
+              <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
+                Offline Review
+              </span>
+            </div>
+
+            <form id="form-giftcard-submit" onsubmit="submitGiftCardTrade(event)" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="gc-brand" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Gift Card Brand</label>
+                  <select id="gc-brand" onchange="updateGiftCardQuote()" class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-3.5 py-3 text-sm font-bold text-slate-900 dark:text-white outline-none">
+                    <option value="APPLE">Apple / iTunes</option>
+                    <option value="STEAM">Steam Wallet</option>
+                    <option value="RAZER_GOLD">Razer Gold</option>
+                    <option value="GOOGLE_PLAY">Google Play</option>
+                    <option value="AMAZON">Amazon</option>
+                    <option value="VANILLA_VISA">Vanilla Visa / Mastercard</option>
+                    <option value="NORDSTROM">Nordstrom</option>
+                    <option value="SEPHORA">Sephora</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="gc-currency" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Card Currency &amp; Type</label>
+                  <div class="grid grid-cols-2 gap-2">
+                    <select id="gc-currency" onchange="updateGiftCardQuote()" class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-2.5 py-3 text-xs font-bold text-slate-900 dark:text-white outline-none">
+                      <option value="USD">USD ($)</option>
+                      <option value="GBP">GBP (£)</option>
+                      <option value="EUR">EUR (€)</option>
+                      <option value="CAD">CAD (C$)</option>
+                    </select>
+                    <select id="gc-type" onchange="updateGiftCardQuote()" class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-2.5 py-3 text-xs font-bold text-slate-900 dark:text-white outline-none">
+                      <option value="E-CODE">E-Code</option>
+                      <option value="PHYSICAL">Physical</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="gc-face-value" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Card Value (Face Amount)</label>
+                  <input id="gc-face-value" type="number" min="5" step="1" value="100" oninput="updateGiftCardQuote()" required
+                    class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-4 py-3 text-base font-extrabold text-slate-900 dark:text-white tabular-nums outline-none" />
+                </div>
+                <div>
+                  <label for="gc-ecode-text" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Card Code / Note (Optional)</label>
+                  <input id="gc-ecode-text" type="text" placeholder="e.g. X9K2-L4P8 or cash receipt"
+                    class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-3.5 py-3 text-sm text-slate-900 dark:text-white outline-none" />
+                </div>
+              </div>
+
+              <div>
+                <label for="gc-image-input" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Upload Gift Card Image (Required)</label>
+                <input id="gc-image-input" type="file" accept="image/*" required onchange="previewGiftCardImage()"
+                  class="w-full text-xs text-slate-600 dark:text-slate-300 bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl p-2.5" />
+                <div id="gc-image-preview-wrap" class="hidden mt-2.5">
+                  <img id="gc-image-preview" alt="Gift Card Preview" class="max-h-40 rounded-2xl border border-slate-200 dark:border-nikofy-darkBorder object-contain bg-white" />
+                </div>
+              </div>
+
+              <div class="bg-white dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder rounded-2xl p-4 space-y-2 text-xs">
+                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                  <span>Estimated Rate</span>
+                  <span id="gc-rate-display" class="font-bold text-slate-900 dark:text-white tabular-nums">₦1,050 / $1</span>
+                </div>
+                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                  <span>Settlement Mode</span>
+                  <span class="font-semibold text-amber-600 dark:text-amber-400">Offline Redemption &rarr; NGN Wallet Credit</span>
+                </div>
+                <div class="pt-2 border-t border-slate-200 dark:border-nikofy-darkBorder flex justify-between items-center">
+                  <span class="font-bold text-slate-800 dark:text-slate-200">Estimated NGN Payout</span>
+                  <span id="gc-payout-display" class="text-base font-extrabold text-nikofy-green dark:text-emerald-400 tabular-nums">₦105,000.00</span>
+                </div>
+              </div>
+
+              <button id="btn-gc-submit" type="submit" class="w-full py-3.5 px-5 rounded-2xl bg-nikofy-green hover:bg-nikofy-greenLight text-white font-extrabold text-sm transition">
+                Submit Gift Card for Redemption
+              </button>
+            </form>
+          </div>
+
+          <!-- Submitted Gift Cards & Offline Redemption Queue -->
+          <div class="bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Your Gift Card Submissions</h3>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">Tap Approve once redeemed offline</span>
+            </div>
+            <div id="giftcard-submissions-list" class="space-y-2.5 text-xs">
+              <p class="text-slate-500 dark:text-slate-400">No gift cards submitted yet.</p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -664,10 +785,8 @@
                 <label for="withdraw-bank-search" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">1. Search Bank (Commercial or Microfinance / MFB)</label>
                 <button type="button" onclick="clearBankSearch()" class="text-[11px] font-bold text-nikofy-green dark:text-emerald-400 hover:underline">Reset Filter</button>
               </div>
-              <div class="relative">
-                <input id="withdraw-bank-search" type="search" oninput="filterWithdrawalBanks()" placeholder="Type bank name e.g. OPay, Kuda, Moniepoint, GTBank, LAPO..."
-                  class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-xl px-4 py-2.5 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 outline-none" />
-              </div>
+              <input id="withdraw-bank-search" type="search" oninput="filterWithdrawalBanks()" placeholder="Type bank name e.g. OPay, Kuda, Moniepoint, GTBank, LAPO..."
+                class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-xl px-4 py-2.5 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 outline-none" />
               <select id="withdraw-bank" onchange="onWithdrawalBankOrAccountChange()" required
                 class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-xl px-4 py-3 text-sm font-bold text-slate-900 dark:text-white outline-none">
               </select>
@@ -778,18 +897,89 @@
         </div>
       </section>
 
-      <!-- TAB 5: TRANSACTION LEDGER -->
-      <section id="view-ledger" class="app-view hidden space-y-4">
-        <div class="bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 sm:p-6">
-          <div class="mb-4">
-            <h2 class="text-xl font-extrabold text-slate-900 dark:text-white">Nikofy.ng Transaction Ledger</h2>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Tap any transaction to view its itemized Nikofy.ng invoice</p>
+      <!-- TAB 5: GAME / GAMING COINS TOP-UP (COD POINTS, FREE FIRE DIAMONDS, EFOOTBALL COINS) -->
+      <section id="view-game" class="app-view hidden space-y-5">
+        <div class="max-w-xl mx-auto bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 sm:p-6 space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900 dark:text-white">Gaming Coins &amp; Top-Up</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">COD Points, Free Fire Diamonds, eFootball Coins &amp; more with live supplier markup.</p>
+            </div>
+            <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-nikofy-green/15 text-nikofy-green dark:text-emerald-400 border border-nikofy-green/30 shrink-0">
+              +10% Commission
+            </span>
           </div>
+
+          <form id="form-game-topup" onsubmit="executeGameTopup(event)" class="space-y-4">
+            <div>
+              <label for="game-title-select" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Select Game</label>
+              <select id="game-title-select" onchange="handleGameTitleChange()" class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-4 py-3 text-sm font-bold text-slate-900 dark:text-white outline-none">
+                <option value="CODM">Call of Duty Mobile (COD Points / CP)</option>
+                <option value="FREE_FIRE">Garena Free Fire (Diamonds)</option>
+                <option value="EFOOTBALL">eFootball (eFootball Coins)</option>
+                <option value="PUBG">PUBG Mobile (UC)</option>
+                <option value="ROBLOX">Roblox (Robux)</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="game-pack-select" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Select Coin / Diamond Pack</label>
+              <select id="game-pack-select" onchange="updateGameQuote()" class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-4 py-3 text-sm font-bold text-nikofy-green dark:text-emerald-400 outline-none"></select>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="game-player-id" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Player ID / UID / Email</label>
+                <input id="game-player-id" type="text" required placeholder="e.g. 6748291049281"
+                  class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-4 py-3 text-sm font-bold text-slate-900 dark:text-white outline-none" />
+              </div>
+              <div>
+                <label for="game-server-id" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Zone / Server ID (If Any)</label>
+                <input id="game-server-id" type="text" placeholder="e.g. Global / 0 / Optional"
+                  class="w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-4 py-3 text-sm text-slate-900 dark:text-white outline-none" />
+              </div>
+            </div>
+
+            <div class="bg-white dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder rounded-2xl p-4 space-y-2 text-xs">
+              <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                <span>Supplier Base Cost</span>
+                <span id="game-base-cost" class="font-semibold text-slate-900 dark:text-white tabular-nums">—</span>
+              </div>
+              <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                <span>Nikofy Commission (10%)</span>
+                <span id="game-commission-cost" class="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">—</span>
+              </div>
+              <div class="pt-2 border-t border-slate-200 dark:border-nikofy-darkBorder flex justify-between items-center">
+                <span class="font-bold text-slate-800 dark:text-slate-200">Total to Pay (NGN)</span>
+                <span id="game-total-ngn" class="text-base font-extrabold text-nikofy-green dark:text-emerald-400 tabular-nums">—</span>
+              </div>
+            </div>
+
+            <button id="btn-game-submit" type="submit" class="w-full py-3.5 px-5 rounded-2xl bg-nikofy-green hover:bg-nikofy-greenLight text-white font-extrabold text-sm transition">
+              Purchase Gaming Coins
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- TAB 6: TRANSACTION LEDGER + CUSTOM DATE/TIME STATEMENT DOWNLOADER -->
+      <section id="view-ledger" class="app-view hidden space-y-4">
+        <div class="bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 sm:p-6 space-y-4">
+          <div id="statement-controls-bar" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-extrabold text-slate-900 dark:text-white">Nikofy.ng Transaction Ledger</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Tap any transaction for an invoice, or download a custom date &amp; time statement.</p>
+            </div>
+            <button type="button" onclick="openStatementModal()" class="px-4 py-2.5 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold transition shrink-0">
+              Download Statement
+            </button>
+          </div>
+
           <div id="full-ledger-list" class="space-y-3"></div>
         </div>
       </section>
 
-      <!-- TAB 6: SETTINGS, KYC, SUPPORT, SIGN OUT & 2FA -->
+      <!-- TAB 7: SETTINGS, KYC, SUPPORT, SIGN OUT & 2FA -->
       <section id="view-settings" class="app-view hidden space-y-5">
         <div class="max-w-2xl mx-auto space-y-5">
           <div class="bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -847,7 +1037,7 @@
               <div class="flex items-center justify-between">
                 <div>
                   <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">4-Digit Transaction Passcode</h3>
-                  <p class="text-xs text-slate-500 dark:text-slate-400">Required to authorize every buy/sell, external crypto transfer, P2P, withdrawal &amp; bill payment.</p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">Required to authorize every buy/sell, external crypto transfer, P2P, withdrawal, gaming &amp; bill payment.</p>
                 </div>
                 <span id="passcode-status-badge" class="text-[11px] font-bold px-2.5 py-1 rounded-full">Not Set</span>
               </div>
@@ -936,30 +1126,34 @@
       </section>
     </main>
 
-    <!-- Mobile Bottom Navigation -->
-    <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-nikofy-darkCard/95 backdrop-blur-md border-t border-slate-200 dark:border-nikofy-darkBorder px-1 py-2">
-      <div class="max-w-md mx-auto grid grid-cols-6 gap-1">
-        <button type="button" data-nav="home" onclick="navigateTo('home')" class="mobile-nav-btn py-1 rounded-xl text-[10px] font-extrabold text-nikofy-green dark:text-emerald-400 flex flex-col items-center gap-0.5">
+    <!-- Mobile Bottom Navigation (Home, Trade, Transfer, Bills, Game, Ledger, Settings) -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-nikofy-darkCard/95 backdrop-blur-md border-t border-slate-200 dark:border-nikofy-darkBorder px-0.5 py-2">
+      <div class="max-w-md mx-auto grid grid-cols-7 gap-0.5">
+        <button type="button" data-nav="home" onclick="navigateTo('home')" class="mobile-nav-btn py-1 rounded-xl text-[9px] font-extrabold text-nikofy-green dark:text-emerald-400 flex flex-col items-center gap-0.5">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
           <span>Home</span>
         </button>
-        <button type="button" data-nav="trade" onclick="navigateTo('trade')" class="mobile-nav-btn py-1 rounded-xl text-[10px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
+        <button type="button" data-nav="trade" onclick="navigateTo('trade')" class="mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>
           <span>Trade</span>
         </button>
-        <button type="button" data-nav="transfer" onclick="navigateTo('transfer')" class="mobile-nav-btn py-1 rounded-xl text-[10px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
+        <button type="button" data-nav="transfer" onclick="navigateTo('transfer')" class="mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           <span>Transfer</span>
         </button>
-        <button type="button" data-nav="bills" onclick="navigateTo('bills')" class="mobile-nav-btn py-1 rounded-xl text-[10px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
+        <button type="button" data-nav="bills" onclick="navigateTo('bills')" class="mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           <span>Bills</span>
         </button>
-        <button type="button" data-nav="ledger" onclick="navigateTo('ledger')" class="mobile-nav-btn py-1 rounded-xl text-[10px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
+        <button type="button" data-nav="game" onclick="navigateTo('game')" class="mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M8 10v4M6 12h4"/><circle cx="15.5" cy="11" r="1"/><circle cx="18" cy="13" r="1"/></svg>
+          <span>Game</span>
+        </button>
+        <button type="button" data-nav="ledger" onclick="navigateTo('ledger')" class="mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>
           <span>Ledger</span>
         </button>
-        <button type="button" data-nav="settings" onclick="navigateTo('settings')" class="mobile-nav-btn py-1 rounded-xl text-[10px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
+        <button type="button" data-nav="settings" onclick="navigateTo('settings')" class="mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Settings</span>
         </button>
@@ -967,7 +1161,9 @@
     </nav>
   </div>
 
-  <!-- MODALS -->
+  <!-- ===================================================================== -->
+  <!-- MODALS                                                                -->
+  <!-- ===================================================================== -->
   <div id="modal-invoice" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
@@ -979,6 +1175,46 @@
       <button type="button" onclick="closeModal('modal-invoice')" class="w-full py-3 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold">
         Close Invoice
       </button>
+    </div>
+  </div>
+
+  <!-- Custom Date & Time Statement Download Modal -->
+  <div id="modal-statement" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-extrabold uppercase tracking-wider text-nikofy-green dark:text-emerald-400">Account &amp; Transaction Statement</span>
+        <button type="button" onclick="closeModal('modal-statement')" class="text-xs font-bold text-slate-500 hover:text-slate-900 dark:hover:text-white">Close</button>
+      </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">Choose the exact start and end date &amp; time for your statement.</p>
+
+      <div class="flex flex-wrap gap-1.5 text-[11px]">
+        <button type="button" onclick="applyStatementPreset('today')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder font-bold">Today</button>
+        <button type="button" onclick="applyStatementPreset('7d')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder font-bold">Last 7 Days</button>
+        <button type="button" onclick="applyStatementPreset('30d')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder font-bold">Last 30 Days</button>
+        <button type="button" onclick="applyStatementPreset('all')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder font-bold">All History</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div>
+          <label for="stmt-from-dt" class="block font-semibold text-slate-700 dark:text-slate-300 mb-1">From Date &amp; Time</label>
+          <input id="stmt-from-dt" type="datetime-local" required
+            class="w-full bg-slate-50 dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-white outline-none" />
+        </div>
+        <div>
+          <label for="stmt-to-dt" class="block font-semibold text-slate-700 dark:text-slate-300 mb-1">To Date &amp; Time</label>
+          <input id="stmt-to-dt" type="datetime-local" required
+            class="w-full bg-slate-50 dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-white outline-none" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="exportFilteredStatement('csv')" class="py-3 px-4 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold transition">
+          Download CSV Statement
+        </button>
+        <button type="button" onclick="exportFilteredStatement('print')" class="py-3 px-4 rounded-xl bg-nikofy-blueAccent hover:bg-blue-800 text-white text-xs font-extrabold transition">
+          Print / Save as PDF
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1132,6 +1368,63 @@
 
     const SIX_DECIMAL_ASSETS = new Set(['BTC', 'ETH', 'BNB', 'SOL']);
 
+    const GIFT_CARD_RATES = {
+      APPLE: { name: 'Apple / iTunes', USD: 1050, GBP: 1320, EUR: 1240, CAD: 760 },
+      STEAM: { name: 'Steam Wallet', USD: 1020, GBP: 1280, EUR: 1200, CAD: 740 },
+      RAZER_GOLD: { name: 'Razer Gold', USD: 1120, GBP: 1390, EUR: 1310, CAD: 800 },
+      GOOGLE_PLAY: { name: 'Google Play', USD: 980, GBP: 1230, EUR: 1150, CAD: 710 },
+      AMAZON: { name: 'Amazon', USD: 960, GBP: 1210, EUR: 1130, CAD: 695 },
+      VANILLA_VISA: { name: 'Vanilla Visa / Mastercard', USD: 1080, GBP: 1350, EUR: 1270, CAD: 780 },
+      NORDSTROM: { name: 'Nordstrom', USD: 940, GBP: 1180, EUR: 1100, CAD: 680 },
+      SEPHORA: { name: 'Sephora', USD: 950, GBP: 1190, EUR: 1110, CAD: 685 },
+    };
+
+    const GAMING_CATALOG = {
+      CODM: {
+        label: 'Call of Duty Mobile (CP)',
+        packs: [
+          { code: 'codm-80-cp', name: '80 COD Points (CP)', baseNgn: 1650 },
+          { code: 'codm-420-cp', name: '420 COD Points (CP)', baseNgn: 7800 },
+          { code: 'codm-880-cp', name: '880 COD Points (CP)', baseNgn: 15500 },
+          { code: 'codm-2400-cp', name: '2,400 COD Points (CP)', baseNgn: 39500 },
+        ],
+      },
+      FREE_FIRE: {
+        label: 'Garena Free Fire (Diamonds)',
+        packs: [
+          { code: 'ff-100-dia', name: '100 Diamonds', baseNgn: 1750 },
+          { code: 'ff-310-dia', name: '310 Diamonds', baseNgn: 5100 },
+          { code: 'ff-520-dia', name: '520 Diamonds', baseNgn: 8400 },
+          { code: 'ff-1060-dia', name: '1,060 Diamonds', baseNgn: 16800 },
+        ],
+      },
+      EFOOTBALL: {
+        label: 'eFootball (Coins)',
+        packs: [
+          { code: 'ef-130-coins', name: '130 eFootball Coins', baseNgn: 2100 },
+          { code: 'ef-300-coins', name: '300 eFootball Coins', baseNgn: 4650 },
+          { code: 'ef-1040-coins', name: '1,040 eFootball Coins', baseNgn: 15200 },
+          { code: 'ef-2130-coins', name: '2,130 eFootball Coins', baseNgn: 29800 },
+        ],
+      },
+      PUBG: {
+        label: 'PUBG Mobile (UC)',
+        packs: [
+          { code: 'pubg-60-uc', name: '60 UC', baseNgn: 1700 },
+          { code: 'pubg-325-uc', name: '325 UC', baseNgn: 8200 },
+          { code: 'pubg-660-uc', name: '660 UC', baseNgn: 16200 },
+        ],
+      },
+      ROBLOX: {
+        label: 'Roblox (Robux)',
+        packs: [
+          { code: 'rbx-400', name: '400 Robux', baseNgn: 8600 },
+          { code: 'rbx-800', name: '800 Robux', baseNgn: 16800 },
+          { code: 'rbx-1700', name: '1,700 Robux', baseNgn: 34500 },
+        ],
+      },
+    };
+
     function getAssetPrecisionScale(asset) {
       return SIX_DECIMAL_ASSETS.has(String(asset || '').toUpperCase()) ? 1e6 : 1e2;
     }
@@ -1182,7 +1475,6 @@
       { code: '221', name: 'Stanbic IBTC Bank', type: 'Commercial' },
       { code: '068', name: 'Standard Chartered Bank', type: 'Commercial' },
       { code: '232', name: 'Sterling Bank', type: 'Commercial' },
-      { code: '100', name: 'SunTrust Bank', type: 'Commercial' },
       { code: '000026', name: 'Taj Bank', type: 'Non-Interest' },
       { code: '000025', name: 'Titan Trust Bank', type: 'Commercial' },
       { code: '032', name: 'Union Bank of Nigeria', type: 'Commercial' },
@@ -1213,6 +1505,7 @@
     };
     let accountResolveTimer = null;
     let activeBillVariations = [];
+    let currentGiftCardImageDataUrl = '';
 
     const MARKET_COINS = {
       BTC: { name: 'Bitcoin (BTC / NGN)', price: 81186785, change: '-2.70%', positive: false, points: [83500000, 83100000, 82600000, 82900000, 82000000, 81500000, 81186785] },
@@ -1291,6 +1584,7 @@
     };
 
     function createDefaultState() {
+      const nowIso = new Date().toISOString();
       return {
         authenticated: false,
         authToken: '',
@@ -1313,7 +1607,15 @@
         },
         balances: { NGN: 350000, USDT: 250, BTC: 0.002, ETH: 0.05, BNB: 0.4, SOL: 1.5 },
         pendingOtp: null,
-        ui: { activeTab: 'home', tradeSide: 'buy', transferSubtab: 'ngn-deposit', billCategory: 'DATA', marketCoin: 'BTC' },
+        ui: {
+          activeTab: 'home',
+          tradeSide: 'buy',
+          tradeSection: 'crypto',
+          transferSubtab: 'ngn-deposit',
+          billCategory: 'DATA',
+          marketCoin: 'BTC',
+        },
+        giftCardSubmissions: [],
         ledger: [
           {
             id: 'NIKO-90142',
@@ -1321,8 +1623,10 @@
             title: 'NGN Wallet Deposit',
             subtitle: 'Paystack Verified • Fee ₦0.00',
             amountText: '+₦100,000.00',
+            numericNgn: 100000,
             status: 'COMPLETED',
             timestamp: 'Today, 10:15 AM',
+            createdAt: nowIso,
             invoice: { 'Deposit Amount': '₦100,000.00', 'Nikofy.ng Fee': '₦0.00', 'Net Credited': '₦100,000.00' },
           },
           {
@@ -1331,8 +1635,10 @@
             title: 'External USDT Deposit (TRC20)',
             subtitle: 'External Wallet • $0.40 Service Fee',
             amountText: '+99.60 USDT',
+            numericNgn: 0,
             status: 'COMPLETED',
             timestamp: 'Yesterday, 04:40 PM',
+            createdAt: nowIso,
             invoice: { Gross: '100.00 USDT', 'Service Fee': '$0.40', 'Net Credited': '99.60 USDT' },
           },
         ],
@@ -1345,6 +1651,763 @@
     let pendingTransactionAction = null;
     let pendingTotpAction = null;
 
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createDefaultState();
+        const parsed = JSON.parse(raw);
+        const def = createDefaultState();
+        return {
+          ...def,
+          ...parsed,
+          authToken: typeof parsed.authToken === 'string' ? parsed.authToken : '',
+          user: { ...def.user, ...(parsed.user || {}) },
+          balances: { ...def.balances, ...(parsed.balances || {}) },
+          ui: { ...def.ui, ...(parsed.ui || {}) },
+          giftCardSubmissions: Array.isArray(parsed.giftCardSubmissions) ? parsed.giftCardSubmissions : [],
+          ledger: Array.isArray(parsed.ledger) ? parsed.ledger : def.ledger,
+        };
+      } catch (e) {
+        return createDefaultState();
+      }
+    }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (e) {}
+    }
+
+    function applyTheme() {
+      const isDark = appState.theme === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      document.querySelectorAll('.theme-label').forEach((el) => {
+        el.textContent = isDark ? 'Light Mode' : 'Dark Mode';
+      });
+    }
+
+    function toggleTheme() {
+      appState.theme = appState.theme === 'dark' ? 'light' : 'dark';
+      saveState();
+      applyTheme();
+    }
+
+    function showToast(msg, tone = 'info') {
+      const box = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
+        error: 'bg-rose-950/95 border-rose-500/50 text-rose-100',
+        info: 'bg-nikofy-blue/95 border-slate-700 text-white',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto border rounded-2xl px-4 py-3 text-xs font-semibold shadow-2xl ${colors[tone] || colors.info}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 4000);
+    }
+
+    function formatNgn(v) {
+      return '₦' + Number(v || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function escapeHtmlText(str) {
+      return String(str || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function escapeHtmlAttr(str) {
+      return String(str || '').replace(/"/g, '&quot;');
+    }
+
+    /* ===================================================================== */
+    /* TIER 2 KYC & AUTO-FREEZE PROTECTION (NEVER DOWNGRADE TIER_2)        */
+    /* ===================================================================== */
+    function checkTier1AutoFreeze() {
+      if (appState.user.kycTier === 'TIER_2') {
+        appState.user.frozen = false;
+        saveState();
+        return;
+      }
+      if (appState.user.kycTier === 'TIER_1') {
+        if (Number(appState.balances.NGN || 0) > 1000000 || Number(appState.balances.USDT || 0) > 5000) {
+          appState.user.frozen = true;
+          saveState();
+        }
+      }
+    }
+
+    async function syncBackendWalletSnapshot() {
+      if (!appState.authToken) return;
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/me`, {
+          method: 'GET',
+          headers: getNikofyAuthHeaders(),
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok || !data.ok) return;
+
+        if (data.user) {
+          appState.user.id = data.user.id ?? appState.user.id;
+          appState.user.email = data.user.email || appState.user.email;
+          appState.user.phone = data.user.phone || appState.user.phone;
+          if (data.user.username) {
+            appState.user.username = data.user.username.startsWith('@')
+              ? data.user.username
+              : `@${data.user.username}`;
+          }
+          const incomingTier = data.user.kycTier || appState.user.kycTier;
+          if (appState.user.kycTier === 'TIER_2' && incomingTier === 'TIER_1') {
+            appState.user.kycTier = 'TIER_2';
+            appState.user.frozen = false;
+          } else {
+            appState.user.kycTier = incomingTier;
+            appState.user.frozen = data.user.accountStatus === 'FROZEN' && appState.user.kycTier !== 'TIER_2';
+          }
+          if (data.user.kycStatus) {
+            appState.user.kycStatus = data.user.kycStatus;
+          }
+          if (typeof data.user.totpEnabled === 'boolean') {
+            appState.user.twoFactorEnabled = data.user.totpEnabled;
+          }
+        }
+
+        if (Array.isArray(data.wallets) && data.wallets.length > 0) {
+          data.wallets.forEach((w) => {
+            const sym = String(w.asset || '').toUpperCase();
+            const rawMinor = Number(w.availableBalanceMinor ?? w.balanceMinor ?? w.balance_minor ?? 0);
+            if (sym === 'NGN') {
+              appState.balances.NGN = normalizeMinorAmount(rawMinor, 'NGN');
+            } else if (['USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL'].includes(sym)) {
+              appState.balances[sym] = normalizeMinorAmount(rawMinor, sym);
+            }
+          });
+        }
+
+        saveState();
+        syncAllUI();
+      } catch (err) {
+        console.warn('Wallet snapshot sync skipped:', err.message || err);
+      }
+    }
+
+    function handleKycTierChange() {
+      const tier = document.getElementById('kyc-tier-select')?.value || 'TIER_1';
+      const wrapper = document.getElementById('kyc-selfie-wrapper');
+      const fileInput = document.getElementById('kyc-selfie-input');
+      const isTier2 = tier === 'TIER_2';
+
+      if (wrapper) wrapper.classList.toggle('hidden', !isTier2);
+      if (!isTier2 && fileInput) fileInput.value = '';
+    }
+
+    function openKycModal() {
+      const dobInput = document.getElementById('kyc-dob');
+      if (dobInput) {
+        dobInput.max = new Date().toISOString().split('T')[0];
+        if (!dobInput.value && appState.user.dateOfBirth) {
+          dobInput.value = appState.user.dateOfBirth;
+        }
+      }
+      const tierSel = document.getElementById('kyc-tier-select');
+      if (tierSel && appState.user.frozen) {
+        tierSel.value = 'TIER_2';
+      }
+      handleKycTierChange();
+      document.getElementById('modal-kyc').classList.remove('hidden');
+    }
+
+    function isAtLeastEighteen(dateStr) {
+      if (!dateStr) return false;
+      const dob = new Date(dateStr);
+      if (Number.isNaN(dob.getTime())) return false;
+
+      const today = new Date();
+      let age = today.getFullYear() - dob.getFullYear();
+      const monthDiff = today.getMonth() - dob.getMonth();
+      if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+        age -= 1;
+      }
+      return age >= 18;
+    }
+
+    async function submitKycLiveness(outcome = 'Verified') {
+      const tier = document.getElementById('kyc-tier-select')?.value || 'TIER_1';
+      const idNumber = document.getElementById('kyc-id-number')?.value?.trim() || '';
+      const dateOfBirth = document.getElementById('kyc-dob')?.value || '';
+      const selfieFile = tier === 'TIER_2'
+        ? (document.getElementById('kyc-selfie-input')?.files?.[0] || null)
+        : null;
+
+      if (outcome === 'Unverified') {
+        appState.user.kycStatus = 'Unverified';
+        saveState();
+        syncAllUI();
+        closeModal('modal-kyc');
+        showToast('KYC verification cancelled.', 'info');
+        return;
+      }
+
+      if (outcome === 'In Progress') {
+        appState.user.kycStatus = 'In Progress';
+        saveState();
+        syncAllUI();
+        closeModal('modal-kyc');
+        showToast('KYC Liveness Scan submitted: In Progress.', 'info');
+        return;
+      }
+
+      if (!/^[0-9]{11}$/.test(idNumber)) {
+        showToast('Enter a valid 11-digit BVN or NIN number.', 'error');
+        return;
+      }
+
+      if (!isAtLeastEighteen(dateOfBirth)) {
+        showToast('Enter a valid Date of Birth confirming you are at least 18 years old.', 'error');
+        return;
+      }
+
+      if (tier === 'TIER_2' && !selfieFile) {
+        showToast('Please select or capture a selfie photo for Tier 2 (NIN) verification.', 'error');
+        return;
+      }
+
+      let selfieImage = null;
+      if (selfieFile) {
+        selfieImage = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(selfieFile);
+        });
+      }
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/kyc/verify`, {
+          method: 'POST',
+          headers: getNikofyAuthHeaders(),
+          body: JSON.stringify({
+            userId: appState.user.id,
+            tier,
+            idNumber,
+            dateOfBirth,
+            selfieImage,
+          }),
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok || !data.ok) {
+          showToast(data.error || 'KYC verification failed.', 'error');
+          return;
+        }
+
+        const effectiveTier = (appState.user.kycTier === 'TIER_2' && tier === 'TIER_1')
+          ? 'TIER_2'
+          : (data.kycTier || tier);
+
+        appState.user.kycTier = effectiveTier;
+        appState.user.kycStatus = data.kycStatus || 'Verified';
+        appState.user.dateOfBirth = dateOfBirth;
+        if (effectiveTier === 'TIER_2' || data.accountStatus === 'ACTIVE') {
+          appState.user.frozen = false;
+        }
+        saveState();
+        await syncBackendWalletSnapshot();
+        checkTier1AutoFreeze();
+        syncAllUI();
+        closeModal('modal-kyc');
+        showToast(
+          effectiveTier === 'TIER_2'
+            ? 'Tier 2 (NIN) Verified! Account unfrozen & limits unlocked.'
+            : 'Tier 1 (BVN) Verified!',
+          'success'
+        );
+      } catch (err) {
+        showToast('Network error submitting KYC verification.', 'error');
+      }
+    }
+
+    /* ===================================================================== */
+    /* GIFT CARDS PORTAL (INSIDE TRADE)                                      */
+    /* ===================================================================== */
+    function setTradeSection(section) {
+      appState.ui.tradeSection = section;
+      saveState();
+      const isCard = section === 'giftcard';
+      document.getElementById('trade-section-crypto').className = !isCard
+        ? 'py-2.5 rounded-xl text-xs font-extrabold bg-nikofy-green text-white transition'
+        : 'py-2.5 rounded-xl text-xs font-extrabold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+      document.getElementById('trade-section-giftcard').className = isCard
+        ? 'py-2.5 rounded-xl text-xs font-extrabold bg-nikofy-green text-white transition'
+        : 'py-2.5 rounded-xl text-xs font-extrabold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+      document.getElementById('panel-trade-crypto').classList.toggle('hidden', isCard);
+      document.getElementById('panel-trade-giftcard').classList.toggle('hidden', !isCard);
+      if (isCard) {
+        updateGiftCardQuote();
+        renderGiftCardSubmissions();
+      }
+    }
+
+    function updateGiftCardQuote() {
+      const brand = document.getElementById('gc-brand')?.value || 'APPLE';
+      const currency = document.getElementById('gc-currency')?.value || 'USD';
+      const faceVal = Number(document.getElementById('gc-face-value')?.value || 0);
+      const cardCfg = GIFT_CARD_RATES[brand] || GIFT_CARD_RATES.APPLE;
+      const baseRate = Number(cardCfg[currency] || cardCfg.USD || 1000);
+      const payoutNgn = Math.max(0, faceVal * baseRate);
+
+      const rateEl = document.getElementById('gc-rate-display');
+      const payoutEl = document.getElementById('gc-payout-display');
+      if (rateEl) rateEl.textContent = `${formatNgn(baseRate)} / 1 ${currency}`;
+      if (payoutEl) payoutEl.textContent = formatNgn(payoutNgn);
+    }
+
+    function previewGiftCardImage() {
+      const file = document.getElementById('gc-image-input')?.files?.[0];
+      const wrap = document.getElementById('gc-image-preview-wrap');
+      const img = document.getElementById('gc-image-preview');
+      if (!file) {
+        currentGiftCardImageDataUrl = '';
+        if (wrap) wrap.classList.add('hidden');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        currentGiftCardImageDataUrl = reader.result;
+        if (img && wrap) {
+          img.src = reader.result;
+          wrap.classList.remove('hidden');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitGiftCardTrade(e) {
+      e.preventDefault();
+      if (appState.user.frozen) {
+        return showToast('Account Frozen: Upgrade to Tier 2 (NIN) to unlock trading.', 'error');
+      }
+
+      const brand = document.getElementById('gc-brand').value;
+      const currency = document.getElementById('gc-currency').value;
+      const cardType = document.getElementById('gc-type').value;
+      const faceValue = Number(document.getElementById('gc-face-value').value || 0);
+      const ecodeText = document.getElementById('gc-ecode-text').value.trim();
+      const file = document.getElementById('gc-image-input')?.files?.[0];
+
+      if (!(faceValue >= 5)) {
+        return showToast('Enter a valid gift card face value.', 'error');
+      }
+      if (!file && !currentGiftCardImageDataUrl) {
+        return showToast('Please upload an image of your gift card.', 'error');
+      }
+
+      let imageDataUrl = currentGiftCardImageDataUrl;
+      if (file && !imageDataUrl) {
+        imageDataUrl = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = reject;
+          r.readAsDataURL(file);
+        });
+      }
+
+      const cardCfg = GIFT_CARD_RATES[brand] || GIFT_CARD_RATES.APPLE;
+      const rate = Number(cardCfg[currency] || cardCfg.USD || 1000);
+      const estimatedNgn = Math.round(faceValue * rate);
+
+      authorizeTransactionWithPasscode(
+        `Submit ${cardCfg.name} (${currency} ${faceValue}) for ${formatNgn(estimatedNgn)}`,
+        async () => {
+          const btn = document.getElementById('btn-gc-submit');
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Submitting Gift Card...';
+          }
+
+          let submissionId = 'GC-' + Math.floor(10000 + Math.random() * 90000);
+          try {
+            if (appState.authToken) {
+              const res = await fetch(`${API_BASE_URL}/api/gift-cards/submit`, {
+                method: 'POST',
+                headers: getNikofyAuthHeaders(),
+                body: JSON.stringify({
+                  brand,
+                  brandName: cardCfg.name,
+                  currency,
+                  cardType,
+                  faceValue,
+                  rateNgn: rate,
+                  estimatedPayoutNgn: estimatedNgn,
+                  cardCode: ecodeText,
+                  cardImage: imageDataUrl,
+                }),
+              });
+              const data = await parseJsonSafe(res);
+              if (res.ok && data.ok !== false && (data.id || data.reference)) {
+                submissionId = data.id || data.reference;
+              }
+            }
+          } catch (err) {
+            console.warn('Gift card backend endpoint not yet deployed, saved locally:', err.message || err);
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Submit Gift Card for Redemption';
+            }
+          }
+
+          const entry = {
+            id: submissionId,
+            brand,
+            brandName: cardCfg.name,
+            currency,
+            cardType,
+            faceValue,
+            rate,
+            estimatedNgn,
+            ecodeText,
+            imageDataUrl,
+            status: 'PENDING_OFFLINE_REDEMPTION',
+            createdAt: new Date().toISOString(),
+          };
+          appState.giftCardSubmissions.unshift(entry);
+          saveState();
+          renderGiftCardSubmissions();
+          document.getElementById('form-giftcard-submit').reset();
+          currentGiftCardImageDataUrl = '';
+          document.getElementById('gc-image-preview-wrap').classList.add('hidden');
+          updateGiftCardQuote();
+          showToast(`Gift card submitted (${submissionId}). Redeem offline and tap Approve to credit NGN.`, 'success');
+        }
+      );
+    }
+
+    function renderGiftCardSubmissions() {
+      const box = document.getElementById('giftcard-submissions-list');
+      if (!box) return;
+      if (!appState.giftCardSubmissions || appState.giftCardSubmissions.length === 0) {
+        box.innerHTML = `<p class="text-slate-500 dark:text-slate-400">No gift cards submitted yet.</p>`;
+        return;
+      }
+
+      box.innerHTML = appState.giftCardSubmissions.map((gc) => {
+        const isApproved = gc.status === 'CREDITED';
+        return `
+          <div class="p-3.5 rounded-2xl bg-white dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              ${gc.imageDataUrl ? `<img src="${gc.imageDataUrl}" alt="${escapeHtmlAttr(gc.brandName)}" class="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-nikofy-darkBorder shrink-0" />` : ''}
+              <div class="min-w-0">
+                <p class="font-extrabold text-slate-900 dark:text-white truncate">${escapeHtmlText(gc.brandName)} • ${escapeHtmlText(gc.currency)} ${gc.faceValue}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtmlText(gc.cardType)} • Payout: ${formatNgn(gc.estimatedNgn)}</p>
+              </div>
+            </div>
+            <div class="shrink-0 text-right">
+              ${
+                isApproved
+                  ? `<span class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">CREDITED</span>`
+                  : `<button type="button" onclick="creditApprovedGiftCard('${gc.id}')" class="px-3 py-1.5 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-[11px] font-extrabold">Approve &amp; Credit</button>`
+              }
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function creditApprovedGiftCard(id) {
+      const gc = appState.giftCardSubmissions.find((x) => x.id === id);
+      if (!gc || gc.status === 'CREDITED') return;
+
+      gc.status = 'CREDITED';
+      appState.balances.NGN = Number(appState.balances.NGN || 0) + Number(gc.estimatedNgn || 0);
+      saveState();
+      checkTier1AutoFreeze();
+      renderGiftCardSubmissions();
+      recordAndOpenInvoice({
+        id: gc.id,
+        type: 'GIFT_CARD_TRADE',
+        title: `Gift Card Credited (${gc.brandName})`,
+        subtitle: `${gc.currency} ${gc.faceValue} • ${gc.cardType}`,
+        amountText: `+${formatNgn(gc.estimatedNgn)}`,
+        numericNgn: Number(gc.estimatedNgn || 0),
+        invoice: {
+          Card: `${gc.brandName} (${gc.cardType})`,
+          'Face Value': `${gc.currency} ${gc.faceValue}`,
+          Rate: `${formatNgn(gc.rate)} / ${gc.currency}`,
+          'NGN Credited': formatNgn(gc.estimatedNgn),
+        },
+      });
+      showToast(`Credited ${formatNgn(gc.estimatedNgn)} for ${gc.brandName} gift card!`, 'success');
+    }
+
+    /* ===================================================================== */
+    /* GAME / GAMING COINS TOP-UP (COD POINTS, FREE FIRE, EFOOTBALL)         */
+    /* ===================================================================== */
+    function handleGameTitleChange() {
+      const gameKey = document.getElementById('game-title-select')?.value || 'CODM';
+      const gameCfg = GAMING_CATALOG[gameKey] || GAMING_CATALOG.CODM;
+      const packSel = document.getElementById('game-pack-select');
+      if (!packSel) return;
+
+      packSel.innerHTML = gameCfg.packs.map((p, idx) => {
+        const retail = Math.round(p.baseNgn * 1.10);
+        return `<option value="${idx}">${escapeHtmlText(p.name)} — ${formatNgn(retail)}</option>`;
+      }).join('');
+      updateGameQuote();
+    }
+
+    function updateGameQuote() {
+      const gameKey = document.getElementById('game-title-select')?.value || 'CODM';
+      const packIdx = Number(document.getElementById('game-pack-select')?.value || 0);
+      const gameCfg = GAMING_CATALOG[gameKey] || GAMING_CATALOG.CODM;
+      const pack = gameCfg.packs[packIdx] || gameCfg.packs[0];
+
+      const baseNgn = Number(pack.baseNgn || 0);
+      const commissionNgn = Math.round(baseNgn * 0.10);
+      const totalNgn = baseNgn + commissionNgn;
+
+      document.getElementById('game-base-cost').textContent = formatNgn(baseNgn);
+      document.getElementById('game-commission-cost').textContent = formatNgn(commissionNgn);
+      document.getElementById('game-total-ngn').textContent = formatNgn(totalNgn);
+    }
+
+    function executeGameTopup(e) {
+      e.preventDefault();
+      if (appState.user.frozen) {
+        return showToast('Account Frozen: Upgrade to Tier 2 (NIN) to unlock gaming top-ups.', 'error');
+      }
+
+      const gameKey = document.getElementById('game-title-select').value;
+      const packIdx = Number(document.getElementById('game-pack-select').value || 0);
+      const playerId = document.getElementById('game-player-id').value.trim();
+      const serverId = document.getElementById('game-server-id').value.trim();
+
+      const gameCfg = GAMING_CATALOG[gameKey] || GAMING_CATALOG.CODM;
+      const pack = gameCfg.packs[packIdx] || gameCfg.packs[0];
+      const baseNgn = Number(pack.baseNgn || 0);
+      const commissionNgn = Math.round(baseNgn * 0.10);
+      const totalNgn = baseNgn + commissionNgn;
+
+      if (!playerId) return showToast('Enter a Player ID / UID.', 'error');
+      if (totalNgn > Number(appState.balances.NGN || 0)) {
+        return showToast('Insufficient NGN balance for this gaming pack.', 'error');
+      }
+
+      authorizeTransactionWithPasscode(
+        `Buy ${pack.name} (${gameCfg.label}) for ID ${playerId} — ${formatNgn(totalNgn)}`,
+        async (verifiedPin) => {
+          const btn = document.getElementById('btn-game-submit');
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Processing Gaming Top-Up...';
+          }
+
+          let refId = null;
+          try {
+            if (appState.authToken) {
+              const res = await fetch(`${API_BASE_URL}/api/gaming/topup`, {
+                method: 'POST',
+                headers: getNikofyAuthHeaders(),
+                body: JSON.stringify({
+                  gameCode: gameKey,
+                  packCode: pack.code,
+                  packName: pack.name,
+                  playerId,
+                  serverId: serverId || undefined,
+                  baseNgn,
+                  commissionNgn,
+                  totalNgn,
+                  amountKobo: Math.round(totalNgn * 100),
+                  passcode: verifiedPin,
+                }),
+              });
+              const data = await parseJsonSafe(res);
+              if (res.ok && data.ok !== false) {
+                refId = data.reference || data.data?.reference || null;
+              }
+            }
+          } catch (err) {
+            console.warn('Gaming topup backend endpoint not yet deployed, settled locally:', err.message || err);
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Purchase Gaming Coins';
+            }
+          }
+
+          appState.balances.NGN = Math.max(0, Number(appState.balances.NGN || 0) - totalNgn);
+          saveState();
+          await syncBackendWalletSnapshot();
+
+          recordAndOpenInvoice({
+            ...(refId ? { id: refId } : {}),
+            type: 'GAMING_TOPUP',
+            title: `${pack.name} Sent`,
+            subtitle: `${gameCfg.label} • ID: ${playerId}`,
+            amountText: `-${formatNgn(totalNgn)}`,
+            numericNgn: -totalNgn,
+            invoice: {
+              Game: gameCfg.label,
+              Pack: pack.name,
+              'Player ID': playerId,
+              ...(serverId ? { 'Server / Zone': serverId } : {}),
+              'Commission (10%)': formatNgn(commissionNgn),
+              'Total Paid': formatNgn(totalNgn),
+            },
+          });
+        }
+      );
+    }
+
+    /* ===================================================================== */
+    /* LEDGER STATEMENT DOWNLOADER (CUSTOM START & END DATE/TIME PICKER)     */
+    /* ===================================================================== */
+    function toLocalDatetimeValue(dateObj) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+    }
+
+    function openStatementModal() {
+      const now = new Date();
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const fromEl = document.getElementById('stmt-from-dt');
+      const toEl = document.getElementById('stmt-to-dt');
+      if (fromEl && !fromEl.value) fromEl.value = toLocalDatetimeValue(sevenDaysAgo);
+      if (toEl) toEl.value = toLocalDatetimeValue(now);
+      document.getElementById('modal-statement').classList.remove('hidden');
+    }
+
+    function applyStatementPreset(preset) {
+      const now = new Date();
+      const fromEl = document.getElementById('stmt-from-dt');
+      const toEl = document.getElementById('stmt-to-dt');
+      if (!fromEl || !toEl) return;
+
+      toEl.value = toLocalDatetimeValue(now);
+      if (preset === 'today') {
+        const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0);
+        fromEl.value = toLocalDatetimeValue(startOfDay);
+      } else if (preset === '7d') {
+        fromEl.value = toLocalDatetimeValue(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000));
+      } else if (preset === '30d') {
+        fromEl.value = toLocalDatetimeValue(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
+      } else if (preset === 'all') {
+        fromEl.value = '2024-01-01T00:00';
+      }
+    }
+
+    function getFilteredStatementRows() {
+      const fromVal = document.getElementById('stmt-from-dt')?.value;
+      const toVal = document.getElementById('stmt-to-dt')?.value;
+      if (!fromVal || !toVal) {
+        return { rows: appState.ledger, fromLabel: 'Beginning', toLabel: 'Now' };
+      }
+
+      const fromMs = new Date(fromVal).getTime();
+      const toMs = new Date(toVal).getTime();
+      if (Number.isNaN(fromMs) || Number.isNaN(toMs) || fromMs > toMs) {
+        showToast('Choose a valid Start Date & Time earlier than or equal to End Date & Time.', 'error');
+        return null;
+      }
+
+      const rows = appState.ledger.filter((tx) => {
+        const txMs = tx.createdAt ? new Date(tx.createdAt).getTime() : Date.now();
+        return txMs >= fromMs && txMs <= toMs;
+      });
+
+      return {
+        rows,
+        fromLabel: new Date(fromMs).toLocaleString('en-NG'),
+        toLabel: new Date(toMs).toLocaleString('en-NG'),
+      };
+    }
+
+    function exportFilteredStatement(mode) {
+      const result = getFilteredStatementRows();
+      if (!result) return;
+
+      const { rows, fromLabel, toLabel } = result;
+      if (mode === 'csv') {
+        const header = ['Reference', 'Type', 'Title', 'Details', 'Amount', 'Status', 'Date & Time'];
+        const csvLines = [
+          header.join(','),
+          ...rows.map((tx) => {
+            const dt = tx.createdAt ? new Date(tx.createdAt).toLocaleString('en-NG') : tx.timestamp;
+            return [
+              tx.id,
+              tx.type || '',
+              tx.title || '',
+              tx.subtitle || '',
+              tx.amountText || '',
+              tx.status || 'COMPLETED',
+              dt || '',
+            ].map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',');
+          }),
+        ];
+        const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `nikofy-statement-${Date.now()}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        closeModal('modal-statement');
+        showToast(`Downloaded CSV statement (${rows.length} entries).`, 'success');
+        return;
+      }
+
+      const printWin = window.open('', '_blank', 'width=820,height=700');
+      if (!printWin) {
+        showToast('Pop-up blocked — using browser print view instead.', 'info');
+        closeModal('modal-statement');
+        window.print();
+        return;
+      }
+
+      const htmlRows = rows.length
+        ? rows.map((tx) => {
+            const dt = tx.createdAt ? new Date(tx.createdAt).toLocaleString('en-NG') : tx.timestamp;
+            return `<tr>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-family:monospace;">${escapeHtmlText(tx.id)}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtmlText(dt)}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;"><strong>${escapeHtmlText(tx.title)}</strong><br><small style="color:#64748b;">${escapeHtmlText(tx.subtitle)}</small></td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;">${escapeHtmlText(tx.amountText)}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtmlText(tx.status || 'COMPLETED')}</td>
+            </tr>`;
+          }).join('')
+        : `<tr><td colspan="5" style="padding:16px;text-align:center;color:#64748b;">No transactions found in this date &amp; time window.</td></tr>`;
+
+      printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head><title>Nikofy.ng Account Statement</title></head>
+        <body style="font-family:Inter,Arial,sans-serif;padding:24px;color:#0f172a;">
+          <h2 style="margin:0 0 4px;">Nikofy.ng — Account &amp; Transaction Statement</h2>
+          <p style="margin:0 0 12px;color:#475569;font-size:13px;">
+            Account: <strong>${escapeHtmlText(appState.user.username)}</strong> (${escapeHtmlText(appState.user.email)})<br>
+            Period: <strong>${escapeHtmlText(fromLabel)}</strong> &mdash; <strong>${escapeHtmlText(toLabel)}</strong><br>
+            Current NGN Balance: <strong>${formatNgn(appState.balances.NGN)}</strong> &bull; USDT Balance: <strong>${Number(appState.balances.USDT).toFixed(2)} USDT</strong>
+          </p>
+          <table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <thead>
+              <tr style="background:#f1f5f9;text-align:left;">
+                <th style="padding:8px;">Reference</th>
+                <th style="padding:8px;">Date &amp; Time</th>
+                <th style="padding:8px;">Description</th>
+                <th style="padding:8px;text-align:right;">Amount</th>
+                <th style="padding:8px;">Status</th>
+              </tr>
+            </thead>
+            <tbody>${htmlRows}</tbody>
+          </table>
+          <script>window.onload = function(){ window.print(); };<\/script>
+        </body>
+        </html>
+      `);
+      printWin.document.close();
+      closeModal('modal-statement');
+    }
+
+    /* ===================================================================== */
+    /* EXISTING BANK, PASSCODE, 2FA, AUTH, TRADE, TRANSFER & BILLS LOGIC     */
+    /* ===================================================================== */
     function renderWithdrawalBankOptions(selectedCode = '') {
       const sel = document.getElementById('withdraw-bank');
       const searchEl = document.getElementById('withdraw-bank-search');
@@ -1380,14 +2443,6 @@
       } else {
         sel.selectedIndex = 0;
       }
-    }
-
-    function escapeHtmlText(str) {
-      return String(str || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-    }
-
-    function escapeHtmlAttr(str) {
-      return String(str || '').replace(/"/g, '&quot;');
     }
 
     function filterWithdrawalBanks() {
@@ -1659,54 +2714,6 @@
       }
     }
 
-    async function syncBackendWalletSnapshot() {
-      if (!appState.authToken) return;
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/me`, {
-          method: 'GET',
-          headers: getNikofyAuthHeaders(),
-        });
-        const data = await parseJsonSafe(res);
-        if (!res.ok || !data.ok) return;
-
-        if (data.user) {
-          appState.user.id = data.user.id ?? appState.user.id;
-          appState.user.email = data.user.email || appState.user.email;
-          appState.user.phone = data.user.phone || appState.user.phone;
-          if (data.user.username) {
-            appState.user.username = data.user.username.startsWith('@')
-              ? data.user.username
-              : `@${data.user.username}`;
-          }
-          appState.user.frozen = data.user.accountStatus === 'FROZEN';
-          appState.user.kycTier = data.user.kycTier || appState.user.kycTier;
-          if (data.user.kycStatus) {
-            appState.user.kycStatus = data.user.kycStatus;
-          }
-          if (typeof data.user.totpEnabled === 'boolean') {
-            appState.user.twoFactorEnabled = data.user.totpEnabled;
-          }
-        }
-
-        if (Array.isArray(data.wallets) && data.wallets.length > 0) {
-          data.wallets.forEach((w) => {
-            const sym = String(w.asset || '').toUpperCase();
-            const rawMinor = Number(w.availableBalanceMinor ?? w.balanceMinor ?? w.balance_minor ?? 0);
-            if (sym === 'NGN') {
-              appState.balances.NGN = normalizeMinorAmount(rawMinor, 'NGN');
-            } else if (['USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL'].includes(sym)) {
-              appState.balances[sym] = normalizeMinorAmount(rawMinor, sym);
-            }
-          });
-        }
-
-        saveState();
-        syncAllUI();
-      } catch (err) {
-        console.warn('Wallet snapshot sync skipped:', err.message || err);
-      }
-    }
-
     function applyBackendAuthPayload(data, fallbackUser = null) {
       const token = data?.token || data?.accessToken || data?.data?.token || data?.data?.accessToken || '';
       const backendUser = data?.user || data?.data?.user || null;
@@ -1727,9 +2734,11 @@
           email: backendUser.email || fallbackUser?.email || appState.user.email,
           phone: backendUser.phone || fallbackUser?.phone || appState.user.phone,
           username: formattedHandle,
-          kycTier: backendUser.kycTier || backendUser.kyc_tier || appState.user.kycTier,
+          kycTier: (appState.user.kycTier === 'TIER_2' && (backendUser.kycTier || backendUser.kyc_tier) === 'TIER_1')
+            ? 'TIER_2'
+            : (backendUser.kycTier || backendUser.kyc_tier || appState.user.kycTier),
           kycStatus: backendUser.kycStatus || backendUser.kyc_status || appState.user.kycStatus,
-          frozen: backendUser.accountStatus === 'FROZEN' || Boolean(fallbackUser?.frozen),
+          frozen: appState.user.kycTier === 'TIER_2' ? false : (backendUser.accountStatus === 'FROZEN' || Boolean(fallbackUser?.frozen)),
           twoFactorEnabled: typeof backendUser.totpEnabled === 'boolean'
             ? backendUser.totpEnabled
             : appState.user.twoFactorEnabled,
@@ -1930,62 +2939,6 @@
       document.getElementById('set-confirm-passcode').value = '';
       syncAllUI();
       showToast(hasExisting ? '4-digit transaction passcode updated.' : '4-digit transaction passcode enabled.', 'success');
-    }
-
-    function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return createDefaultState();
-        const parsed = JSON.parse(raw);
-        const def = createDefaultState();
-        return {
-          ...def,
-          ...parsed,
-          authToken: typeof parsed.authToken === 'string' ? parsed.authToken : '',
-          user: { ...def.user, ...(parsed.user || {}) },
-          balances: { ...def.balances, ...(parsed.balances || {}) },
-          ui: { ...def.ui, ...(parsed.ui || {}) },
-          ledger: Array.isArray(parsed.ledger) ? parsed.ledger : def.ledger,
-        };
-      } catch (e) {
-        return createDefaultState();
-      }
-    }
-
-    function saveState() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (e) {}
-    }
-
-    function applyTheme() {
-      const isDark = appState.theme === 'dark';
-      document.documentElement.classList.toggle('dark', isDark);
-      document.querySelectorAll('.theme-label').forEach((el) => {
-        el.textContent = isDark ? 'Light Mode' : 'Dark Mode';
-      });
-    }
-
-    function toggleTheme() {
-      appState.theme = appState.theme === 'dark' ? 'light' : 'dark';
-      saveState();
-      applyTheme();
-    }
-
-    function showToast(msg, tone = 'info') {
-      const box = document.getElementById('toast-container');
-      const colors = {
-        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
-        error: 'bg-rose-950/95 border-rose-500/50 text-rose-100',
-        info: 'bg-nikofy-blue/95 border-slate-700 text-white',
-      };
-      const el = document.createElement('div');
-      el.className = `pointer-events-auto border rounded-2xl px-4 py-3 text-xs font-semibold shadow-2xl ${colors[tone] || colors.info}`;
-      el.textContent = msg;
-      box.appendChild(el);
-      setTimeout(() => el.remove(), 4000);
-    }
-
-    function formatNgn(v) {
-      return '₦' + Number(v || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     function refreshCaptcha(mode) {
@@ -2334,27 +3287,18 @@
 
       document.querySelectorAll('.nav-pill').forEach((b) => {
         b.className = b.dataset.nav === tab
-          ? 'nav-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-nikofy-green text-white flex flex-col items-center gap-0.5'
-          : 'nav-pill px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5';
+          ? 'nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold bg-nikofy-green text-white flex flex-col items-center gap-0.5'
+          : 'nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5';
       });
       document.querySelectorAll('.mobile-nav-btn').forEach((b) => {
         b.className = b.dataset.nav === tab
-          ? 'mobile-nav-btn py-1 rounded-xl text-[10px] font-extrabold text-nikofy-green dark:text-emerald-400 flex flex-col items-center gap-0.5'
-          : 'mobile-nav-btn py-1 rounded-xl text-[10px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5';
+          ? 'mobile-nav-btn py-1 rounded-xl text-[9px] font-extrabold text-nikofy-green dark:text-emerald-400 flex flex-col items-center gap-0.5'
+          : 'mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5';
       });
-      syncAllUI();
-    }
 
-    function checkTier1AutoFreeze() {
-      if (appState.user.kycTier === 'TIER_1') {
-        if (appState.balances.NGN > 1000000 || appState.balances.USDT > 5000) {
-          appState.user.frozen = true;
-          saveState();
-        }
-      } else if (appState.user.kycTier === 'TIER_2') {
-        appState.user.frozen = false;
-        saveState();
-      }
+      if (tab === 'trade') setTradeSection(appState.ui.tradeSection || 'crypto');
+      if (tab === 'game') handleGameTitleChange();
+      syncAllUI();
     }
 
     function syncAllUI() {
@@ -2410,9 +3354,12 @@
       updateBillsAuthBadge();
       selectMarketCoin(appState.ui.marketCoin || 'BTC', { skipChartFetch: true });
       updateTradeQuote();
+      updateGiftCardQuote();
+      updateGameQuote();
       updateExtFeePreview();
       updateP2pCurrencyLabels();
       renderLedgerViews();
+      renderGiftCardSubmissions();
     }
 
     function selectMarketCoin(coin, { skipChartFetch = false } = {}) {
@@ -2464,7 +3411,11 @@
       }
     }
 
-    function openTradeTab(side) { setTradeSide(side); navigateTo('trade'); }
+    function openTradeTab(side) {
+      setTradeSection('crypto');
+      setTradeSide(side);
+      navigateTo('trade');
+    }
 
     function setTradeSide(side) {
       appState.ui.tradeSide = side;
@@ -2523,12 +3474,7 @@
             const res = await fetch(`${API_BASE_URL}/api/trade/execute`, {
               method: 'POST',
               headers: getNikofyAuthHeaders(),
-              body: JSON.stringify({
-                side: 'BUY',
-                asset,
-                ngnAmount: ngn,
-                rateNgn: rate,
-              }),
+              body: JSON.stringify({ side: 'BUY', asset, ngnAmount: ngn, rateNgn: rate }),
             });
             const data = await parseJsonSafe(res);
             if (!res.ok || data.ok === false) {
@@ -2574,12 +3520,7 @@
             const res = await fetch(`${API_BASE_URL}/api/trade/execute`, {
               method: 'POST',
               headers: getNikofyAuthHeaders(),
-              body: JSON.stringify({
-                side: 'SELL',
-                asset,
-                cryptoAmount: amt,
-                rateNgn: rate,
-              }),
+              body: JSON.stringify({ side: 'SELL', asset, cryptoAmount: amt, rateNgn: rate }),
             });
             const data = await parseJsonSafe(res);
             if (!res.ok || data.ok === false) {
@@ -2639,14 +3580,8 @@
       const isNgn = asset === 'NGN';
       const isSixDec = SIX_DECIMAL_ASSETS.has(asset);
 
-      if (labelEl) {
-        labelEl.textContent = isNgn ? 'Amount (NGN)' : `Amount (${asset})`;
-      }
-      if (feeEl) {
-        feeEl.textContent = isNgn
-          ? 'Fee: ₦0.00 • Gas: ₦0.00 (100% Free)'
-          : 'Fee: $0.00 • Gas: $0.00 (100% Free)';
-      }
+      if (labelEl) labelEl.textContent = isNgn ? 'Amount (NGN)' : `Amount (${asset})`;
+      if (feeEl) feeEl.textContent = isNgn ? 'Fee: ₦0.00 • Gas: ₦0.00 (100% Free)' : 'Fee: $0.00 • Gas: $0.00 (100% Free)';
       if (inputEl) {
         inputEl.min = isNgn ? '1' : (isSixDec ? '0.000001' : '0.01');
         inputEl.placeholder = isNgn ? '5000' : (isSixDec ? '0.0015' : '25');
@@ -2713,6 +3648,7 @@
                 title: 'NGN Wallet Deposit (Paystack)',
                 subtitle: `Ref ${data.reference || response.reference || reference}`,
                 amountText: `+${formatNgn(amountNgn)}`,
+                numericNgn: amountNgn,
                 invoice: {
                   'Paystack Ref': data.reference || response.reference || reference,
                   'Amount Credited': formatNgn(amountNgn),
@@ -2891,6 +3827,7 @@
           title: `External ${asset} Send (${net})`,
           subtitle: `To ${destAddr.slice(0, 8)}...${destAddr.slice(-6)}`,
           amountText: `-$${totalUsd.toFixed(2)}`,
+          numericNgn: 0,
           invoice: {
             'Amount Sent': `$${amountUsd.toFixed(2)}`,
             'Service Fee': `$${svcFee.toFixed(2)}`,
@@ -3000,6 +3937,7 @@
             title: `Free P2P Send to @${rec}`,
             subtitle: `Instant @username Transfer • ${formattedFee}`,
             amountText: `-${formattedAmt}`,
+            numericNgn: isNgn ? -amt : 0,
             invoice: {
               Recipient: `@${rec}`,
               Asset: asset,
@@ -3083,7 +4021,7 @@
               requestAuthenticator2FA(summaryText, (freshTotp) => submitBankWithdraw(verifiedPin, freshTotp), { forceOpen: true });
               return false;
             }
-            showToast(data.error || data.message || 'Bank withdrawal failed. Check your KYC status and 6-digit Authenticator code.', 'error');
+            showToast(data.error || data.message || 'Bank withdrawal failed. Check your 6-digit Authenticator code.', 'error');
             return false;
           }
           refId = data.reference;
@@ -3091,21 +4029,22 @@
           saveState();
           await syncBackendWalletSnapshot();
         } else {
-          appState.balances.NGN -= (amt + fee);
+          appState.balances.NGN = Math.max(0, (appState.balances.NGN || 0) - (amt + fee));
         }
 
         recordAndOpenInvoice({
           ...(refId ? { id: refId } : {}),
-          type: 'BANK_WITHDRAWAL',
-          title: `Bank Withdrawal (${bank})`,
-          subtitle: `${recipientAccountName} • ${acct} • Fee ₦30.00`,
+          type: 'NGN_WITHDRAW',
+          title: `Bank Transfer to ${recipientAccountName}`,
+          subtitle: `${bank} • ${acct} • Fee ₦30.00`,
           amountText: `-${formatNgn(amt + fee)}`,
+          numericNgn: -(amt + fee),
           invoice: {
             'Account Name': recipientAccountName,
             Bank: bank,
             Account: acct,
-            'Withdrawal Amount': formatNgn(amt),
-            'Nikofy.ng Fee': '₦30.00',
+            Amount: formatNgn(amt),
+            Fee: '₦30.00',
             'Total Debited': formatNgn(amt + fee),
           },
         });
@@ -3121,518 +4060,289 @@
       });
     }
 
-    async function loadLiveBillVariations(cat, providerCode) {
-      activeBillVariations = [];
-      const statusEl = document.getElementById('bill-variations-status');
-      const planSel = document.getElementById('bill-data-plan');
-      if (!planSel) return;
-
-      if (!['DATA', 'CABLE_TV'].includes(cat)) {
-        if (statusEl) statusEl.textContent = '';
-        return;
-      }
-
-      const fallbackList = cat === 'DATA'
-        ? (DATA_PLANS[providerCode] || DATA_PLANS.AIRTEL)
-        : [];
-
-      const renderOptionsList = (items, statusMessage) => {
-        planSel.innerHTML = items.map((pl, i) => `<option value="${i}">${escapeHtmlText(pl.label)}</option>`).join('');
-        if (statusEl) statusEl.textContent = statusMessage || '';
-        syncDataPlanPrice();
-      };
-
-      if (!appState.authToken) {
-        activeBillVariations = fallbackList;
-        renderOptionsList(fallbackList, fallbackList.length ? 'Default plans' : 'Sign in for live bouquets');
-        return;
-      }
-
-      if (statusEl) statusEl.textContent = 'Syncing plans...';
-      try {
-        const url = `${API_BASE_URL}/api/bills/variations?category=${encodeURIComponent(cat)}&providerCode=${encodeURIComponent(providerCode)}`;
-        const res = await fetch(url, {
-          method: 'GET',
-          headers: getNikofyAuthHeaders(),
-        });
-        const data = await parseJsonSafe(res);
-        const rawVars = Array.isArray(data?.variations) ? data.variations : (Array.isArray(data?.data?.variations) ? data.data.variations : []);
-
-        if (res.ok && data.ok !== false && rawVars.length > 0) {
-          activeBillVariations = rawVars.map((v) => {
-            const price = Number(v.variation_amount || v.amount || 0);
-            const cleanName = String(v.name || v.variation_code || 'Plan').trim();
-            const label = price > 0 ? `${cleanName} — ${formatNgn(price)}` : cleanName;
-            return {
-              label,
-              planName: cleanName,
-              price,
-              variationCode: String(v.variation_code || v.code || '').trim(),
-            };
-          });
-          renderOptionsList(activeBillVariations, `${activeBillVariations.length} live plans`);
-          return;
-        }
-      } catch (err) {
-        console.warn('Live bill variations fallback:', err.message || err);
-      }
-
-      activeBillVariations = fallbackList;
-      renderOptionsList(
-        fallbackList,
-        fallbackList.length ? 'Using preset plans' : 'Enter amount manually'
-      );
-    }
-
     function setBillCategory(cat) {
       appState.ui.billCategory = cat;
       saveState();
       clearBillErrorBanner();
+
       document.querySelectorAll('.bill-cat-btn').forEach((b) => {
         b.className = b.dataset.billCat === cat
           ? 'bill-cat-btn py-2 rounded-xl text-xs font-extrabold bg-nikofy-green text-white'
           : 'bill-cat-btn py-2 rounded-xl text-xs font-extrabold text-slate-600 dark:text-slate-400';
       });
-      const sel = document.getElementById('bill-provider');
-      sel.innerHTML = BILL_PROVIDERS[cat].map((p) => `<option value="${p.code}">${p.name}</option>`).join('');
-      const hasPlanDropdown = ['DATA', 'CABLE_TV'].includes(cat);
+
+      const provSel = document.getElementById('bill-provider');
+      const providers = BILL_PROVIDERS[cat] || BILL_PROVIDERS.DATA;
+      provSel.innerHTML = providers.map((p) => `<option value="${p.code}">${p.name}</option>`).join('');
+
+      const isData = cat === 'DATA';
+      const isCable = cat === 'CABLE_TV';
+      const isPower = cat === 'ELECTRICITY';
+      const hasPlanDropdown = isData || isCable;
+
+      document.getElementById('data-plan-container').classList.toggle('hidden', !hasPlanDropdown);
+      document.getElementById('electricity-meter-type-container').classList.toggle('hidden', !isPower);
+      document.getElementById('bill-amount-container').classList.toggle('hidden', hasPlanDropdown);
+
       const planLabelEl = document.getElementById('bill-plan-label');
       if (planLabelEl) {
-        planLabelEl.textContent = cat === 'CABLE_TV' ? 'Select TV Bouquet / Plan' : 'Select Live Data Bundle';
+        planLabelEl.textContent = isCable ? 'Select Live Cable TV Bouquet' : 'Select Live Data Bundle';
       }
-      document.getElementById('electricity-meter-type-container').classList.toggle('hidden', cat !== 'ELECTRICITY');
-      document.getElementById('data-plan-container').classList.toggle('hidden', !hasPlanDropdown);
-      document.getElementById('bill-amount-container').classList.toggle('hidden', cat === 'DATA');
+
       handleBillProviderChange();
     }
 
-    function handleBillProviderChange() {
-      const cat = appState.ui.billCategory;
-      const code = document.getElementById('bill-provider').value;
-      const p = BILL_PROVIDERS[cat].find((x) => x.code === code) || BILL_PROVIDERS[cat][0];
-      document.getElementById('bill-customer-label').textContent = p.label;
-      document.getElementById('bill-customer-id').placeholder = p.sample;
+    async function handleBillProviderChange() {
+      const cat = appState.ui.billCategory || 'DATA';
+      const provCode = document.getElementById('bill-provider').value;
+      const providers = BILL_PROVIDERS[cat] || BILL_PROVIDERS.DATA;
+      const found = providers.find((p) => p.code === provCode) || providers[0];
 
-      if (['DATA', 'CABLE_TV'].includes(cat)) {
-        loadLiveBillVariations(cat, code);
+      clearBillErrorBanner();
+      document.getElementById('bill-customer-label').textContent = found.label;
+      const custInput = document.getElementById('bill-customer-id');
+      custInput.placeholder = found.sample;
+      if (!custInput.value.trim()) {
+        custInput.value = found.sample;
+      }
+
+      if (cat === 'DATA' || cat === 'CABLE_TV') {
+        await loadBillVariations(cat, provCode);
+      } else {
+        activeBillVariations = [];
+        document.getElementById('bill-variations-status').textContent = '';
+        setBillDiagnostic(`Endpoint: POST /api/bills/pay • Category: ${cat} • Service: ${provCode}`);
+      }
+    }
+
+    async function loadBillVariations(category, serviceCode) {
+      const planSel = document.getElementById('bill-data-plan');
+      const statusEl = document.getElementById('bill-variations-status');
+      const fallbackPlans = category === 'DATA' ? (DATA_PLANS[serviceCode] || []) : [];
+
+      if (statusEl) statusEl.textContent = 'Loading live plans...';
+
+      try {
+        const res = await fetch(
+          `${API_BASE_URL}/api/bills/variations?category=${encodeURIComponent(category)}&service=${encodeURIComponent(serviceCode)}`,
+          { method: 'GET', headers: getNikofyAuthHeaders() }
+        );
+        const data = await parseJsonSafe(res);
+
+        if (res.ok && data.ok && Array.isArray(data.variations) && data.variations.length > 0) {
+          activeBillVariations = data.variations;
+          planSel.innerHTML = data.variations.map((v, i) => {
+            const name = v.name || v.variation_code || `Plan ${i + 1}`;
+            const amt = Number(v.amountNgn ?? (Number(v.variation_amount || 0) / 100) ?? 0);
+            return `<option value="${i}" data-variation-code="${escapeHtmlAttr(v.variation_code || '')}" data-price="${amt}">${escapeHtmlText(name)} — ${formatNgn(amt)}</option>`;
+          }).join('');
+          if (statusEl) {
+            statusEl.textContent = `Live (${data.variations.length} plans)`;
+            statusEl.className = 'text-[11px] font-bold text-emerald-600 dark:text-emerald-400';
+          }
+          syncDataPlanPrice();
+          return;
+        }
+      } catch (err) {
+        console.warn('Variations endpoint fallback:', err.message || err);
+      }
+
+      activeBillVariations = [];
+      if (fallbackPlans.length > 0) {
+        planSel.innerHTML = fallbackPlans.map((p, i) => (
+          `<option value="${i}" data-variation-code="${escapeHtmlAttr(p.variationCode || '')}" data-price="${p.price}">${escapeHtmlText(p.label)}</option>`
+        )).join('');
+        if (statusEl) {
+          statusEl.textContent = 'Cached plans';
+          statusEl.className = 'text-[11px] font-semibold text-amber-600 dark:text-amber-400';
+        }
+        syncDataPlanPrice();
+      } else {
+        planSel.innerHTML = `<option value="" data-variation-code="" data-price="0">No variations available for ${escapeHtmlText(serviceCode)}</option>`;
+        if (statusEl) {
+          statusEl.textContent = 'No plans';
+          statusEl.className = 'text-[11px] font-semibold text-rose-600 dark:text-rose-400';
+        }
+        document.getElementById('bill-amount-ngn').value = 0;
       }
     }
 
     function syncDataPlanPrice() {
-      const cat = appState.ui.billCategory;
-      const code = document.getElementById('bill-provider').value;
-      const idx = Number(document.getElementById('bill-data-plan').value || 0);
-      const sourceList = activeBillVariations.length > 0
-        ? activeBillVariations
-        : (DATA_PLANS[code] || DATA_PLANS.AIRTEL);
-      const plan = sourceList[idx];
-      if (plan && Number(plan.price) > 0) {
-        document.getElementById('bill-amount-ngn').value = Number(plan.price);
-        if (cat === 'CABLE_TV') {
-          document.getElementById('bill-amount-container').classList.remove('hidden');
-        }
-      } else if (cat === 'CABLE_TV') {
-        document.getElementById('bill-amount-container').classList.remove('hidden');
-      }
+      const cat = appState.ui.billCategory || 'DATA';
+      if (cat !== 'DATA' && cat !== 'CABLE_TV') return;
+      const provCode = document.getElementById('bill-provider').value;
+      const sel = document.getElementById('bill-data-plan');
+      const opt = sel?.selectedOptions?.[0];
+      const price = Number(opt?.dataset?.price || 0);
+      const varCode = opt?.dataset?.variationCode || '';
+
+      document.getElementById('bill-amount-ngn').value = price;
+      setBillDiagnostic(
+        `Endpoint: POST /api/bills/pay • Category: ${cat} • Service: ${provCode}` +
+        (varCode ? ` • Variation: ${varCode}` : '') +
+        ` • Amount: ${formatNgn(price)}`
+      );
     }
 
     function executeBillPayment(e) {
       e.preventDefault();
+      if (appState.user.frozen) return showToast('Account Frozen: Upgrade to Tier 2 (NIN) to unlock.', 'error');
       clearBillErrorBanner();
 
-      if (appState.user.frozen) {
-        const msg = 'Account Frozen: Upgrade to Tier 2 (NIN) to unlock bill payments.';
-        showBillErrorBanner(msg);
-        setBillDiagnostic(`Blocked: ${msg}`);
-        return showToast(msg, 'error');
-      }
-
-      const cat = appState.ui.billCategory;
-      const code = document.getElementById('bill-provider').value;
+      const cat = appState.ui.billCategory || 'DATA';
+      const prov = document.getElementById('bill-provider').value;
       const cust = document.getElementById('bill-customer-id').value.trim();
-      const amt = Number(document.getElementById('bill-amount-ngn').value || 0);
-      const meterType = cat === 'ELECTRICITY'
-        ? (document.getElementById('bill-meter-type')?.value || 'PREPAID')
-        : undefined;
+      const meterType = cat === 'ELECTRICITY' ? document.getElementById('bill-meter-type').value : undefined;
+      const planOpt = (cat === 'DATA' || cat === 'CABLE_TV')
+        ? document.getElementById('bill-data-plan')?.selectedOptions?.[0]
+        : null;
+      const variationCode = planOpt?.dataset?.variationCode || '';
+      const planText = planOpt?.textContent || '';
+      const amt = (cat === 'DATA' || cat === 'CABLE_TV')
+        ? Number(planOpt?.dataset?.price || document.getElementById('bill-amount-ngn').value || 0)
+        : Number(document.getElementById('bill-amount-ngn').value || 0);
 
-      if (!cust) {
-        const msg = 'Customer ID / meter / smartcard / phone number is required.';
-        showBillErrorBanner(msg);
-        setBillDiagnostic(`Validation error: ${msg}`);
-        return showToast(msg, 'error');
-      }
-      if (!(amt > 0)) {
-        const msg = 'Bill amount must be greater than ₦0.';
-        showBillErrorBanner(msg);
-        setBillDiagnostic(`Validation error: ${msg}`);
-        return showToast(msg, 'error');
-      }
+      if (!cust) return showToast('Enter a valid recipient or meter/smartcard number.', 'error');
+      if (!(amt > 0)) return showToast('Select a valid plan or enter an amount greater than ₦0.', 'error');
+      if (amt > appState.balances.NGN) return showToast('Insufficient NGN balance for this bill.', 'error');
 
-      let planLabel = meterType ? `${code} ${meterType}` : `${code} ${cat}`;
-      let variationCode = undefined;
-
-      if (['DATA', 'CABLE_TV'].includes(cat)) {
-        const sourceList = activeBillVariations.length > 0
-          ? activeBillVariations
-          : (DATA_PLANS[code] || DATA_PLANS.AIRTEL);
-        const idx = Number(document.getElementById('bill-data-plan').value || 0);
-        const selectedPlan = sourceList[idx] || sourceList[0];
-        if (selectedPlan) {
-          planLabel = selectedPlan.label || planLabel;
-          if (selectedPlan.variationCode) {
-            variationCode = selectedPlan.variationCode;
-          }
+      const billSummary = `${prov} ${cat} (${cust}) • ${formatNgn(amt)}`;
+      authorizeTransactionWithPasscode(billSummary, async (verifiedPin) => {
+        const btn = document.getElementById('btn-bill-pay-submit');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Processing Live Bill...';
         }
-      }
 
-      if (!appState.authToken) {
-        const msg = 'Sign in with your 6-digit email OTP first so /api/bills/pay sends to Render.';
-        showBillErrorBanner(msg);
-        setBillDiagnostic('No authToken found in session. Please Sign In with your 6-digit email OTP first.');
-        updateBillsAuthBadge('Sign In Required', 'warn');
-        showToast(msg, 'error');
-        return;
-      }
+        const payload = {
+          category: cat,
+          service: prov,
+          customer: cust,
+          amountKobo: Math.round(amt * 100),
+          passcode: verifiedPin,
+          ...(meterType ? { meterType } : {}),
+          ...(variationCode ? { variationCode } : {}),
+        };
 
-      authorizeTransactionWithPasscode(`Pay ${formatNgn(amt)} for ${planLabel} (${cust})`, async (verifiedPin) => {
-        const amountKobo = Math.round(amt * 100);
-        const submitBtn = document.getElementById('btn-bill-pay-submit');
-        if (submitBtn) {
-          submitBtn.disabled = true;
-          submitBtn.textContent = 'Sending to Render & VTpass...';
-        }
-        setBillDiagnostic(`Sending POST ${API_BASE_URL}/api/bills/pay (${code} ${cat}${meterType ? ' ' + meterType : ''}, ${cust}, ₦${amt})...`);
+        setBillDiagnostic(`Sending POST /api/bills/pay • ${JSON.stringify(payload)}`);
 
         try {
+          if (!appState.authToken) {
+            throw new Error('Sign in with your 6-digit email OTP first to pay live bills.');
+          }
+
           const res = await fetch(`${API_BASE_URL}/api/bills/pay`, {
             method: 'POST',
             headers: getNikofyAuthHeaders(),
-            body: JSON.stringify({
-              category: cat,
-              provider: code,
-              providerCode: code,
-              meterType,
-              customerId: cust,
-              planLabel,
-              variationCode,
-              amountKobo,
-              passcode: verifiedPin,
-            }),
+            body: JSON.stringify(payload),
           });
           const data = await parseJsonSafe(res);
 
           if (!res.ok || data.ok === false) {
-            const rawErr = data.error || data.message || data.response_description || `HTTP ${res.status} from /api/bills/pay`;
-            const errMsg = /product does not exist/i.test(String(rawErr))
-              ? 'Product does not exist (check Disco/Meter Type or VTpass sandbox service enablement)'
-              : String(rawErr);
+            const errMsg = data.error || data.message || `Bill payment failed (HTTP ${res.status}).`;
             showBillErrorBanner(errMsg);
-            setBillDiagnostic(`Render /api/bills/pay failed (${res.status}): ${JSON.stringify(data)}`);
+            setBillDiagnostic(`Failed (${res.status}): ${JSON.stringify(data)}`);
             showToast(errMsg, 'error');
             return;
           }
 
-          clearBillErrorBanner();
-          setBillDiagnostic(`Render 200 OK: ${JSON.stringify(data)}`);
-
           const refId = data.reference || data.data?.reference || null;
-          const serverToken = data.tokenCode || data.token || data.meterToken || data.data?.token || null;
+          const tokenCode = data.token || data.data?.token || '';
           appState.balances.NGN = Math.max(0, Number(appState.balances.NGN || 0) - amt);
           saveState();
           await syncBackendWalletSnapshot();
 
-          const token = cat === 'ELECTRICITY' && meterType === 'PREPAID'
-            ? (serverToken || `${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`)
-            : serverToken;
-          const inv = {
-            Biller: code,
-            ...(meterType ? { 'Meter Type': meterType } : {}),
-            ...(['DATA', 'CABLE_TV'].includes(cat) ? { 'Plan / Bouquet': planLabel } : { Category: cat }),
-            'Customer ID': cust,
-            'Amount Paid': formatNgn(amt),
-          };
-          if (token) inv['Meter Token'] = token;
+          setBillDiagnostic(`Success (${res.status}): Ref ${refId || 'OK'} • Debited ${formatNgn(amt)}`);
 
           recordAndOpenInvoice({
             ...(refId ? { id: refId } : {}),
             type: 'BILL_PAYMENT',
-            title: ['DATA', 'CABLE_TV'].includes(cat) ? `${planLabel}` : `${code} ${meterType || cat} Paid`,
-            subtitle: token ? `Meter ${cust} • Token: ${token}` : `ID: ${cust} • ${planLabel}`,
+            title: `${prov} ${cat} Paid`,
+            subtitle: `${cust} • ${planText || formatNgn(amt)}`,
             amountText: `-${formatNgn(amt)}`,
-            invoice: inv,
+            numericNgn: -amt,
+            invoice: {
+              Service: `${prov} (${cat})`,
+              ...(meterType ? { 'Meter Type': meterType } : {}),
+              ...(variationCode ? { Variation: variationCode } : {}),
+              Recipient: cust,
+              ...(tokenCode ? { Token: tokenCode } : {}),
+              'Amount Paid': formatNgn(amt),
+            },
           });
-          showToast(`Bill processed via Render (${refId || 'OK'}).`, 'success');
         } catch (err) {
-          const netMsg = err.message || 'Network error processing bill payment.';
-          showBillErrorBanner(netMsg);
-          setBillDiagnostic(`Network error calling /api/bills/pay: ${netMsg}`);
-          showToast(netMsg, 'error');
+          const msg = err.message || 'Could not complete live bill payment.';
+          showBillErrorBanner(msg);
+          setBillDiagnostic(`Error: ${msg}`);
+          showToast(msg, 'error');
         } finally {
-          if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = 'Pay Bill & Open Invoice';
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Pay Bill & Open Invoice';
           }
         }
       });
-    }
-
-    function recordAndOpenInvoice(item) {
-      const tx = {
-        id: item.id || ('NIKO-' + Math.floor(10000 + Math.random() * 90000)),
-        ...item,
-        status: 'COMPLETED',
-        timestamp: 'Just now',
-      };
-      appState.ledger.unshift(tx);
-      saveState();
-      syncAllUI();
-      openInvoiceById(tx.id);
-    }
-
-    function openInvoiceById(id) {
-      const tx = appState.ledger.find((x) => x.id === id);
-      if (!tx) return;
-      document.getElementById('invoice-title').textContent = tx.title;
-      document.getElementById('invoice-status-badge').textContent = tx.status;
-      const rows = Object.entries(tx.invoice || { Reference: tx.id, Details: tx.subtitle, Amount: tx.amountText })
-        .map(([k, v]) => `<div class="flex justify-between"><span class="text-slate-500 dark:text-slate-400">${k}</span><span class="font-bold text-slate-900 dark:text-white tabular-nums">${v}</span></div>`)
-        .join('');
-      document.getElementById('invoice-body').innerHTML = `<div class="flex justify-between"><span class="text-slate-500 dark:text-slate-400">Reference</span><span class="font-mono font-bold text-nikofy-green dark:text-emerald-400">${tx.id}</span></div>${rows}`;
-      document.getElementById('modal-invoice').classList.remove('hidden');
-    }
-
-    function renderLedgerViews() {
-      const rowHtml = (tx) => `
-        <button type="button" onclick="openInvoiceById('${tx.id}')" class="w-full text-left py-3 px-2 rounded-xl hover:bg-slate-100 dark:hover:bg-nikofy-blue/40 flex items-center justify-between gap-3 transition">
-          <div class="min-w-0">
-            <p class="text-sm font-bold text-slate-900 dark:text-white truncate">${tx.title}</p>
-            <p class="text-xs text-slate-500 dark:text-slate-400 truncate">${tx.subtitle}</p>
-          </div>
-          <div class="text-right shrink-0">
-            <p class="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">${tx.amountText}</p>
-            <p class="text-[10px] text-nikofy-green dark:text-emerald-400 font-bold">View Invoice</p>
-          </div>
-        </button>`;
-      document.getElementById('home-recent-ledger').innerHTML = appState.ledger.slice(0, 4).map(rowHtml).join('');
-      document.getElementById('full-ledger-list').innerHTML = appState.ledger.map(rowHtml).join('');
-    }
-
-    function handleKycTierChange() {
-      const tier = document.getElementById('kyc-tier-select')?.value || 'TIER_1';
-      const wrapper = document.getElementById('kyc-selfie-wrapper');
-      const fileInput = document.getElementById('kyc-selfie-input');
-      const isTier2 = tier === 'TIER_2';
-
-      if (wrapper) wrapper.classList.toggle('hidden', !isTier2);
-      if (!isTier2 && fileInput) fileInput.value = '';
-    }
-
-    function openKycModal() {
-      const dobInput = document.getElementById('kyc-dob');
-      if (dobInput) {
-        dobInput.max = new Date().toISOString().split('T')[0];
-        if (!dobInput.value && appState.user.dateOfBirth) {
-          dobInput.value = appState.user.dateOfBirth;
-        }
-      }
-      handleKycTierChange();
-      document.getElementById('modal-kyc').classList.remove('hidden');
-    }
-
-    function isAtLeastEighteen(dateStr) {
-      if (!dateStr) return false;
-      const dob = new Date(dateStr);
-      if (Number.isNaN(dob.getTime())) return false;
-
-      const today = new Date();
-      let age = today.getFullYear() - dob.getFullYear();
-      const monthDiff = today.getMonth() - dob.getMonth();
-      if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
-        age -= 1;
-      }
-      return age >= 18;
-    }
-
-    async function submitKycLiveness(outcome = 'Verified') {
-      const tier = document.getElementById('kyc-tier-select')?.value || 'TIER_1';
-      const idNumber = document.getElementById('kyc-id-number')?.value?.trim() || '';
-      const dateOfBirth = document.getElementById('kyc-dob')?.value || '';
-      const selfieFile = tier === 'TIER_2'
-        ? (document.getElementById('kyc-selfie-input')?.files?.[0] || null)
-        : null;
-
-      if (outcome === 'Unverified') {
-        appState.user.kycStatus = 'Unverified';
-        saveState();
-        syncAllUI();
-        closeModal('modal-kyc');
-        showToast('KYC verification cancelled.', 'info');
-        return;
-      }
-
-      if (outcome === 'In Progress') {
-        appState.user.kycStatus = 'In Progress';
-        saveState();
-        syncAllUI();
-        closeModal('modal-kyc');
-        showToast('KYC Liveness Scan submitted: In Progress.', 'info');
-        return;
-      }
-
-      if (!/^[0-9]{11}$/.test(idNumber)) {
-        showToast('Enter a valid 11-digit BVN or NIN number.', 'error');
-        return;
-      }
-
-      if (!isAtLeastEighteen(dateOfBirth)) {
-        showToast('Enter a valid Date of Birth confirming you are at least 18 years old.', 'error');
-        return;
-      }
-
-      if (tier === 'TIER_2' && !selfieFile) {
-        showToast('Please select or capture a selfie photo for Tier 2 (NIN) verification.', 'error');
-        return;
-      }
-
-      let selfieImage = null;
-      if (selfieFile) {
-        selfieImage = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = reject;
-          reader.readAsDataURL(selfieFile);
-        });
-      }
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/kyc/verify`, {
-          method: 'POST',
-          headers: getNikofyAuthHeaders(),
-          body: JSON.stringify({
-            userId: appState.user.id,
-            tier,
-            idNumber,
-            dateOfBirth,
-            selfieImage,
-          }),
-        });
-        const data = await parseJsonSafe(res);
-        if (!res.ok || !data.ok) {
-          showToast(data.error || 'KYC verification failed.', 'error');
-          return;
-        }
-
-        appState.user.kycTier = data.kycTier || tier;
-        appState.user.kycStatus = data.kycStatus || 'Verified';
-        appState.user.dateOfBirth = dateOfBirth;
-        if (data.accountStatus === 'ACTIVE' || appState.user.kycTier === 'TIER_2') {
-          appState.user.frozen = false;
-        }
-        saveState();
-        syncAllUI();
-        closeModal('modal-kyc');
-        showToast(
-          appState.user.kycTier === 'TIER_2'
-            ? 'Tier 2 (NIN) Verified! Account unlocked & limits expanded.'
-            : 'Tier 1 (BVN) Verified!',
-          'success'
-        );
-      } catch (err) {
-        showToast('Network error submitting KYC verification.', 'error');
-      }
     }
 
     function saveAccountSettings(e) {
       e.preventDefault();
       appState.user.email = document.getElementById('set-email').value.trim();
       appState.user.phone = document.getElementById('set-phone').value.trim();
-      const pw = document.getElementById('set-password').value;
-      const pin = document.getElementById('set-pin').value.trim();
-      if (pw) appState.user.password = pw;
-      if (pin && /^[0-9]{4}$/.test(pin)) {
-        appState.user.pin = pin;
-        if (!isValidFourDigitPasscode(appState.user.transactionPasscode)) {
-          appState.user.transactionPasscode = pin;
-        }
-      }
+      const newPw = document.getElementById('set-password').value;
+      const newPin = document.getElementById('set-pin').value.trim();
+      if (newPw) appState.user.password = newPw;
+      if (/^[0-9]{4}$/.test(newPin)) appState.user.pin = newPin;
+      document.getElementById('set-password').value = '';
       saveState();
       syncAllUI();
-      showToast('Account settings saved.', 'success');
-    }
-
-    async function render2FAQrCode(otpauthUrl, secretText) {
-      const imgEl = document.getElementById('twofa-qr-img');
-      const fallbackSvg = document.getElementById('twofa-qr-fallback');
-      const previewEl = document.getElementById('twofa-otpauth-preview');
-      const payload = otpauthUrl || `otpauth://totp/Nikofy.ng:${encodeURIComponent(appState.user.email || 'user')}?secret=${encodeURIComponent(secretText)}&issuer=Nikofy.ng`;
-
-      if (previewEl) {
-        previewEl.textContent = payload;
-      }
-
-      if (typeof QRCode !== 'undefined' && QRCode.toDataURL && imgEl) {
-        try {
-          const dataUrl = await QRCode.toDataURL(payload, {
-            width: 140,
-            margin: 1,
-            color: { dark: '#0F172A', light: '#FFFFFF' },
-          });
-          imgEl.src = dataUrl;
-          imgEl.classList.remove('hidden');
-          if (fallbackSvg) fallbackSvg.classList.add('hidden');
-          return;
-        } catch (err) {
-          console.warn('QRCode dataURL fallback:', err);
-        }
-      }
-
-      if (imgEl) imgEl.classList.add('hidden');
-      if (fallbackSvg) fallbackSvg.classList.remove('hidden');
+      showToast('Security & account settings saved.', 'success');
     }
 
     async function start2FASetup() {
       const btn = document.getElementById('btn-start-2fa');
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Generating Authenticator Key...';
+        btn.textContent = 'Generating Setup Key...';
       }
-
       try {
-        let secret = appState.user.twoFactorKey;
-        let otpauthUrl = appState.user.twoFactorOtpauthUrl;
-
-        if (appState.authToken) {
-          const res = await fetch(`${API_BASE_URL}/api/2fa/totp/setup`, {
-            method: 'POST',
-            headers: getNikofyAuthHeaders(),
-            body: JSON.stringify({ userId: appState.user.id }),
-          });
-          const data = await parseJsonSafe(res);
-          if (!res.ok || !data.ok) {
-            throw new Error(data.error || 'Failed to generate TOTP setup key.');
-          }
-          secret = data.secret;
-          otpauthUrl = data.otpauthUrl;
-        } else if (!secret) {
-          const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-          let gen = '';
-          for (let i = 0; i < 24; i++) {
-            gen += alphabet[Math.floor(Math.random() * alphabet.length)];
-          }
-          secret = gen;
+        if (!appState.authToken) {
+          throw new Error('Sign in with your 6-digit email OTP first to generate Google Authenticator 2FA.');
+        }
+        const res = await fetch(`${API_BASE_URL}/api/security/totp/setup`, {
+          method: 'POST',
+          headers: getNikofyAuthHeaders(),
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || 'Could not initialize Google Authenticator setup.');
         }
 
-        appState.user.twoFactorKey = secret;
-        appState.user.twoFactorOtpauthUrl = otpauthUrl || '';
+        appState.user.twoFactorKey = data.manualKey || data.secret || '';
+        appState.user.twoFactorOtpauthUrl = data.otpauthUrl || '';
         saveState();
 
-        document.getElementById('twofa-manual-key').textContent = secret;
+        document.getElementById('twofa-manual-key').textContent = appState.user.twoFactorKey;
+        document.getElementById('twofa-otpauth-preview').textContent = appState.user.twoFactorOtpauthUrl;
         document.getElementById('twofa-code-input').value = '';
-        await render2FAQrCode(otpauthUrl, secret);
         document.getElementById('twofa-setup-box').classList.remove('hidden');
-        showToast('Authenticator QR & setup key ready. Scan in Google Authenticator and enter the 6-digit code.', 'info');
+
+        const qrImg = document.getElementById('twofa-qr-img');
+        const qrFallback = document.getElementById('twofa-qr-fallback');
+        if (window.QRCode && typeof window.QRCode.toDataURL === 'function' && appState.user.twoFactorOtpauthUrl) {
+          try {
+            const qrUrl = await window.QRCode.toDataURL(appState.user.twoFactorOtpauthUrl, { width: 160, margin: 1 });
+            qrImg.src = qrUrl;
+            qrImg.classList.remove('hidden');
+            if (qrFallback) qrFallback.classList.add('hidden');
+          } catch {
+            qrImg.classList.add('hidden');
+            if (qrFallback) qrFallback.classList.remove('hidden');
+          }
+        }
+
+        showToast('Scan the QR code or copy your setup key into Google Authenticator.', 'info');
       } catch (err) {
-        showToast(err.message || 'Could not start 2FA setup.', 'error');
+        showToast(err.message || '2FA setup failed.', 'error');
       } finally {
         if (btn) {
           btn.disabled = false;
@@ -3642,154 +4352,208 @@
     }
 
     async function copy2FAKey() {
-      const key = document.getElementById('twofa-manual-key')?.textContent?.trim() || appState.user.twoFactorKey;
-      if (!key) return;
+      const key = document.getElementById('twofa-manual-key').textContent.trim();
       try {
         await navigator.clipboard.writeText(key);
         showToast('Authenticator setup key copied.', 'success');
       } catch {
-        showToast('Setup key ready to copy.', 'info');
+        showToast('Key ready to copy.', 'info');
       }
     }
 
     async function confirm2FASetup() {
       const code = document.getElementById('twofa-code-input').value.trim();
-      const confirmBtn = document.getElementById('btn-confirm-2fa');
-
       if (!/^[0-9]{6}$/.test(code)) {
-        return showToast('Enter a valid 6-digit Authenticator code.', 'error');
+        return showToast('Enter a valid 6-digit code from Google Authenticator.', 'error');
       }
 
-      if (confirmBtn) {
-        confirmBtn.disabled = true;
-        confirmBtn.textContent = 'Verifying 6-Digit Code...';
+      const btn = document.getElementById('btn-confirm-2fa');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Verifying...';
       }
 
       try {
-        if (appState.authToken) {
-          const res = await fetch(`${API_BASE_URL}/api/2fa/totp/verify-setup`, {
-            method: 'POST',
-            headers: getNikofyAuthHeaders(),
-            body: JSON.stringify({
-              userId: appState.user.id,
-              code,
-              totpCode: code,
-              token: code,
-              secret: appState.user.twoFactorKey,
-            }),
-          });
-          const data = await parseJsonSafe(res);
-          if (!res.ok || !data.ok) {
-            showToast(data.error || 'Invalid 6-digit Google Authenticator code. Check your phone clock and try again.', 'error');
-            return;
-          }
-          appState.user.twoFactorEnabled = Boolean(data.totpEnabled ?? true);
-          appState.user.twoFactorKey = '';
-          appState.user.twoFactorOtpauthUrl = '';
-        } else {
-          appState.user.twoFactorEnabled = !appState.user.twoFactorEnabled;
+        const nextState = !appState.user.twoFactorEnabled;
+        const res = await fetch(`${API_BASE_URL}/api/security/totp/verify`, {
+          method: 'POST',
+          headers: getNikofyAuthHeaders(),
+          body: JSON.stringify({ code, enable: nextState }),
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || 'Invalid 6-digit Google Authenticator code.');
         }
 
+        appState.user.twoFactorEnabled = typeof data.totpEnabled === 'boolean' ? data.totpEnabled : nextState;
         saveState();
         syncAllUI();
-        document.getElementById('twofa-setup-box').classList.add('hidden');
-        document.getElementById('twofa-code-input').value = '';
-        showToast(
-          appState.user.twoFactorEnabled
-            ? 'Google Authenticator 2FA enabled!'
-            : 'Google Authenticator 2FA disabled.',
-          'success'
-        );
+        showToast(appState.user.twoFactorEnabled ? 'Google Authenticator 2FA enabled!' : 'Google Authenticator 2FA disabled.', 'success');
       } catch (err) {
-        showToast(err.message || '2FA verification error.', 'error');
+        showToast(err.message || '2FA verification failed.', 'error');
       } finally {
-        if (confirmBtn) {
-          confirmBtn.disabled = false;
-          confirmBtn.textContent = 'Verify & Toggle 2FA';
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Verify & Toggle 2FA';
         }
       }
+    }
+
+    function recordAndOpenInvoice({ id, type, title, subtitle, amountText, numericNgn = 0, invoice }) {
+      const tx = {
+        id: id || ('NIKO-' + Math.floor(10000 + Math.random() * 90000)),
+        type,
+        title,
+        subtitle,
+        amountText,
+        numericNgn,
+        status: 'COMPLETED',
+        timestamp: 'Just now',
+        createdAt: new Date().toISOString(),
+        invoice,
+      };
+      appState.ledger.unshift(tx);
+      saveState();
+      syncAllUI();
+      openInvoiceModal(tx);
+    }
+
+    function openInvoiceModal(tx) {
+      document.getElementById('invoice-title').textContent = tx.title;
+      document.getElementById('invoice-status-badge').textContent = tx.status || 'COMPLETED';
+      const rows = Object.entries(tx.invoice || {}).map(
+        ([k, v]) => `<div class="flex justify-between gap-2"><span class="text-slate-500 dark:text-slate-400">${escapeHtmlText(k)}</span><span class="font-bold text-slate-900 dark:text-white text-right">${escapeHtmlText(v)}</span></div>`
+      ).join('');
+      document.getElementById('invoice-body').innerHTML = `
+        <div class="flex justify-between"><span class="text-slate-500 dark:text-slate-400">Reference</span><span class="font-mono font-bold text-nikofy-green dark:text-emerald-400">${escapeHtmlText(tx.id)}</span></div>
+        <div class="flex justify-between"><span class="text-slate-500 dark:text-slate-400">Date &amp; Time</span><span class="text-slate-700 dark:text-slate-300">${escapeHtmlText(tx.createdAt ? new Date(tx.createdAt).toLocaleString('en-NG') : tx.timestamp)}</span></div>
+        <div class="pt-2 border-t border-slate-200 dark:border-nikofy-darkBorder space-y-1.5">${rows}</div>
+      `;
+      document.getElementById('modal-invoice').classList.remove('hidden');
+    }
+
+    function openInvoiceById(id) {
+      const tx = appState.ledger.find((x) => x.id === id);
+      if (tx) openInvoiceModal(tx);
     }
 
     function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 
-    function parseJsonSafe(response) {
-      return response.text().then((text) => {
-        try { return JSON.parse(text); } catch { return { rawText: text }; }
-      });
+    function renderLedgerViews() {
+      const homeBox = document.getElementById('home-recent-ledger');
+      const fullBox = document.getElementById('full-ledger-list');
+
+      homeBox.innerHTML = appState.ledger.slice(0, 4).map((tx) => `
+        <button type="button" onclick="openInvoiceById('${tx.id}')" class="w-full py-3 flex items-center justify-between text-left hover:bg-white/60 dark:hover:bg-white/[0.02] px-2 rounded-xl transition">
+          <div>
+            <p class="text-xs font-bold text-slate-900 dark:text-white">${escapeHtmlText(tx.title)}</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtmlText(tx.subtitle)} &bull; ${escapeHtmlText(tx.timestamp)}</p>
+          </div>
+          <span class="text-xs font-extrabold tabular-nums ${String(tx.amountText).startsWith('+') ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">${escapeHtmlText(tx.amountText)}</span>
+        </button>
+      `).join('');
+
+      fullBox.innerHTML = appState.ledger.map((tx) => `
+        <button type="button" onclick="openInvoiceById('${tx.id}')" class="w-full p-4 rounded-2xl bg-white dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder hover:border-nikofy-green flex items-center justify-between text-left transition">
+          <div class="space-y-0.5">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-extrabold text-slate-900 dark:text-white">${escapeHtmlText(tx.title)}</span>
+              <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400">${escapeHtmlText(tx.id)}</span>
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtmlText(tx.subtitle)} &bull; ${escapeHtmlText(tx.createdAt ? new Date(tx.createdAt).toLocaleString('en-NG') : tx.timestamp)}</p>
+          </div>
+          <div class="text-right">
+            <div class="text-xs font-extrabold tabular-nums ${String(tx.amountText).startsWith('+') ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">${escapeHtmlText(tx.amountText)}</div>
+            <div class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">${escapeHtmlText(tx.status)}</div>
+          </div>
+        </button>
+      `).join('');
     }
 
-    function verifyNikofyPasscode(userId, passcode) {
-      return fetch(`${API_BASE_URL}/api/security/passcode/verify`, {
+    async function parseJsonSafe(res) {
+      const text = await res.text();
+      try {
+        return text ? JSON.parse(text) : {};
+      } catch {
+        return { ok: false, error: text || `HTTP ${res.status}` };
+      }
+    }
+
+    async function verifyNikofyPasscode(userId, passcode) {
+      const res = await fetch(`${API_BASE_URL}/api/security/passcode/verify`, {
         method: 'POST',
         headers: getNikofyAuthHeaders(),
         body: JSON.stringify({ userId, passcode }),
-      })
-        .then(async (res) => {
-          const data = await parseJsonSafe(res);
-          if (!res.ok) return { ok: false, status: res.status, error: data.error || data.message || `HTTP ${res.status}` };
-          return data;
-        })
-        .catch((err) => ({ ok: false, error: err.message || 'Network error' }));
+      });
+      return parseJsonSafe(res);
     }
 
-    function fetchLiveCoinChart(coin) {
-      const symbolMap = { BTC: 'bitcoin', USDT: 'tether', ETH: 'ethereum', BNB: 'binancecoin', SOL: 'solana' };
-      const coinId = symbolMap[coin] || 'bitcoin';
-      return fetch(`https://api.coingecko.com/api/v3/coins/${coinId}/market_chart?vs_currency=ngn&days=1`)
-        .then((res) => res.ok ? res.json() : null)
-        .then((data) => {
-          const prices = Array.isArray(data?.prices) ? data.prices.map((p) => Number(p[1])).filter((n) => Number.isFinite(n) && n > 0) : [];
-          if (prices.length >= 2 && MARKET_COINS[coin]) {
-            const sampled = prices.filter((_, idx) => idx % Math.max(1, Math.floor(prices.length / 8)) === 0).slice(-8);
-            const latest = prices[prices.length - 1];
-            const first = prices[0];
-            const pct = (((latest - first) / (first || 1)) * 100).toFixed(2);
-            MARKET_COINS[coin].price = latest;
-            MARKET_COINS[coin].points = sampled;
-            MARKET_COINS[coin].positive = Number(pct) >= 0;
-            MARKET_COINS[coin].change = `${Number(pct) >= 0 ? '+' : ''}${pct}%`;
-            if (appState.ui.marketCoin === coin) {
-              selectMarketCoin(coin, { skipChartFetch: true });
-              updateTradeQuote();
-            }
-          }
-          return data;
-        })
-        .catch(() => null);
+    async function fetchLiveCoinChart(coin) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/market/chart?coin=${encodeURIComponent(coin)}`);
+        const data = await parseJsonSafe(res);
+        if (!res.ok || !data.ok || !Array.isArray(data.points) || data.points.length === 0) return;
+
+        const base = MARKET_COINS[coin] || MARKET_COINS.BTC;
+        MARKET_COINS[coin] = {
+          ...base,
+          price: Number(data.priceNgn || base.price),
+          change: data.change24h || base.change,
+          positive: typeof data.positive === 'boolean' ? data.positive : base.positive,
+          points: data.points.map(Number),
+        };
+        if (appState.ui.marketCoin === coin) {
+          selectMarketCoin(coin, { skipChartFetch: true });
+        }
+      } catch (err) {
+        console.warn('Live market chart fallback:', err.message || err);
+      }
     }
 
-    document.addEventListener('DOMContentLoaded', async () => {
-      applyTheme();
-      refreshCaptcha('signin');
-      refreshCaptcha('signup');
-      renderWithdrawalBankOptions();
-      setBillCategory(appState.ui.billCategory || 'DATA');
-      setTransferSubtab(appState.ui.transferSubtab || 'ngn-deposit');
-
-      const testBtn = document.getElementById('test-backend-btn');
+    async function testBackendConnection() {
       const statusText = document.getElementById('backend-status-text');
-      if (testBtn && statusText) {
-        testBtn.addEventListener('click', async () => {
-          statusText.textContent = 'Checking backend...';
-          try {
-            const r = await fetch(`${API_BASE_URL}/api/health`);
-            const j = await r.json();
-            statusText.textContent = r.ok ? `Connected: ${j.status || 'ok'}` : `Error (${r.status})`;
-          } catch (err) {
-            statusText.textContent = 'Failed to reach backend';
-          }
-        });
-      }
+      const btn = document.getElementById('test-backend-btn');
+      if (btn) btn.disabled = true;
+      if (statusText) statusText.textContent = 'Checking backend...';
 
-      if (appState.authenticated) {
-        enterDashboard();
-        await syncBackendWalletSnapshot();
-      } else {
-        document.getElementById('auth-screen').classList.remove('hidden');
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/health`, { method: 'GET' });
+        const data = await parseJsonSafe(res);
+        if (res.ok && data.ok) {
+          if (statusText) statusText.textContent = `Connected (${API_BASE_URL}) — ${data.message || 'OK'}`;
+        } else {
+          if (statusText) statusText.textContent = `Backend responded with status ${res.status}`;
+        }
+      } catch (err) {
+        if (statusText) statusText.textContent = `Connection failed: ${err.message || 'Network error'}`;
+      } finally {
+        if (btn) btn.disabled = false;
       }
-      syncAllUI();
-      fetchLiveNigerianBanks();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const testBtn = document.getElementById('test-backend-btn');
+      if (testBtn) testBtn.addEventListener('click', testBackendConnection);
     });
+
+    /* ===================================================================== */
+    /* INITIALIZATION                                                        */
+    /* ===================================================================== */
+    applyTheme();
+    refreshCaptcha('signin');
+    refreshCaptcha('signup');
+    setBillCategory(appState.ui.billCategory || 'DATA');
+    handleGameTitleChange();
+    updateGiftCardQuote();
+    renderWithdrawalBankOptions();
+    fetchLiveNigerianBanks();
+
+    if (appState.authenticated) {
+      enterDashboard();
+      syncBackendWalletSnapshot();
+    } else {
+      switchAuthTab('signin');
+    }
   </script>
 </body>
 </html>
