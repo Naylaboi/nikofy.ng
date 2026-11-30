@@ -77,11 +77,14 @@ async function initDatabase() {
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS balance_minor BIGINT NOT NULL DEFAULT 0;
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS currency VARCHAR(16);
     ALTER TABLE wallets ALTER COLUMN currency DROP NOT NULL;
+    ALTER TABLE wallets ADD COLUMN IF NOT EXISTS network VARCHAR(32);
+    ALTER TABLE wallets ALTER COLUMN network DROP NOT NULL;
 
     UPDATE wallets
     SET asset = COALESCE(NULLIF(asset, ''), NULLIF(currency, ''), 'NGN'),
-        currency = COALESCE(NULLIF(currency, ''), NULLIF(asset, ''), 'NGN')
-    WHERE asset IS NULL OR asset = '' OR currency IS NULL OR currency = '';
+        currency = COALESCE(NULLIF(currency, ''), NULLIF(asset, ''), 'NGN'),
+        network = COALESCE(NULLIF(network, ''), 'NATIVE')
+    WHERE asset IS NULL OR asset = '' OR currency IS NULL OR currency = '' OR network IS NULL OR network = '';
 
     DELETE FROM wallets a
     USING wallets b
@@ -229,8 +232,8 @@ async function ensureDefaultWallets(client, userId) {
   const assets = ['NGN', 'USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL'];
   for (const asset of assets) {
     await client.query(
-      `INSERT INTO wallets (user_id, asset, currency, balance_minor)
-       VALUES ($1, $2, $2, 0)
+      `INSERT INTO wallets (user_id, asset, currency, network, balance_minor)
+       VALUES ($1, $2, $2, 'NATIVE', 0)
        ON CONFLICT (user_id, asset) DO NOTHING`,
       [userId, asset]
     );
