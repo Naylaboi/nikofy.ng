@@ -1,4 +1,9 @@
-require('dotenv').config();
+try {
+  require('dotenv').config();
+} catch (_) {
+  // Render injects environment variables directly into process.env
+}
+
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
@@ -269,7 +274,6 @@ function authRequired(req, res, next) {
 }
 
 async function verifyPasscodeIfProvided(client, userId, passcode) {
-  // Frontend already verifies passcode modal before calling routes that omit passcode
   if (passcode === undefined || passcode === null || passcode === '') return true;
   const { rows } = await client.query(
     `SELECT passcode_hash, pin_hash FROM users WHERE id = $1`,
@@ -440,7 +444,6 @@ app.post('/api/auth/login', async (req, res) => {
       [identifier]
     );
     if (!rows.length) {
-      // Allow OTP flow to auto-provision if account wasn't registered yet
       return res.json({ ok: true, pendingOtp: true });
     }
     const u = rows[0];
@@ -836,7 +839,7 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
   }
 });
 
-// Paystack NGN Deposit Verification (matches both frontend & legacy paths)
+// Paystack NGN Deposit Verification
 app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authRequired, async (req, res) => {
   const reference = String(req.body?.reference || '').trim();
   const amountNgn = Number(req.body?.amountNgn || 0);
@@ -1014,7 +1017,7 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
   }
 });
 
-// Bank Resolve & NGN Withdrawal (matches /api/bank/resolve & /api/withdrawals/ngn)
+// Bank Resolve & NGN Withdrawal
 app.get('/api/bank/resolve', authRequired, async (req, res) => {
   const accountNumber = String(req.query?.account_number || '').replace(/\D/g, '').slice(0, 10);
   const bankCode = String(req.query?.bank_code || '').trim();
@@ -1128,7 +1131,7 @@ app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw'], authRequired, async (req
   }
 });
 
-// External Crypto Send & Deposit Address (matches index.html endpoints)
+// External Crypto Send & Deposit Address
 app.post('/api/crypto/external/address', authRequired, async (req, res) => {
   const asset = String(req.body?.asset || 'USDT').toUpperCase();
   const network = String(req.body?.network || 'TRC20').toUpperCase();
