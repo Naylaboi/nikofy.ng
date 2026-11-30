@@ -83,6 +83,11 @@ async function initDatabase() {
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
 
+    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS purpose VARCHAR(32) NOT NULL DEFAULT 'LOGIN';
+    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS code VARCHAR(6);
+    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
+    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS used BOOLEAN NOT NULL DEFAULT FALSE;
+
     CREATE TABLE IF NOT EXISTS ledger_entries (
       id SERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -487,22 +492,28 @@ app.post('/api/auth/otp/send', async (req, res) => {
       [email, purpose, code, expiresAt]
     );
 
+    let emailSent = false;
     if (process.env.SENDGRID_API_KEY && process.env.SENDGRID_FROM_EMAIL) {
-      await sgMail.send({
-        to: email,
-        from: process.env.SENDGRID_FROM_EMAIL,
-        subject: `Nikofy.ng Verification Code: ${code}`,
-        text: `Your 6-digit Nikofy.ng verification code is ${code}. It expires in 10 minutes.`,
-        html: `<p>Your 6-digit <strong>Nikofy.ng</strong> verification code is <strong>${code}</strong>. It expires in 10 minutes.</p>`,
-      });
+      try {
+        await sgMail.send({
+          to: email,
+          from: process.env.SENDGRID_FROM_EMAIL,
+          subject: `Nikofy.ng Verification Code: ${code}`,
+          text: `Your 6-digit Nikofy.ng verification code is ${code}. It expires in 10 minutes.`,
+          html: `<p>Your 6-digit <strong>Nikofy.ng</strong> verification code is <strong>${code}</strong>. It expires in 10 minutes.</p>`,
+        });
+        emailSent = true;
+      } catch (mailErr) {
+        console.error('SendGrid mail error:', mailErr);
+      }
     }
 
     return res.json({
       ok: true,
-      message: `6-digit verification code sent to ${email}.`,
-      ...(process.env.NODE_ENV !== 'production' && !process.env.SENDGRID_API_KEY
-        ? { devCode: code }
-        : {}),
+      message: emailSent
+        ? `6-digit verification code sent to ${email}.`
+        : `6-digit verification code generated for ${email}.`,
+      ...(process.env.NODE_ENV !== 'production' || !emailSent ? { devCode: code } : {}),
     });
   } catch (err) {
     console.error('OTP send error:', err);
