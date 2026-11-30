@@ -27,7 +27,7 @@ app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '12mb' }));
 
 // ============================================================================
-// DATABASE INITIALIZATION
+// DATABASE INITIALIZATION & SAFE SCHEMA MIGRATIONS
 // ============================================================================
 async function initDatabase() {
   await pool.query(`
@@ -48,6 +48,17 @@ async function initDatabase() {
       totp_secret VARCHAR(128),
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(40);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_hash TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS passcode_hash TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_tier VARCHAR(20) NOT NULL DEFAULT 'TIER_1';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(32) NOT NULL DEFAULT 'Unverified';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_id_number VARCHAR(32);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(32);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(128);
 
     CREATE TABLE IF NOT EXISTS wallets (
       id SERIAL PRIMARY KEY,
@@ -80,6 +91,11 @@ async function initDatabase() {
       meta_json JSONB,
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE ledger_entries ADD COLUMN IF NOT EXISTS subtitle VARCHAR(200);
+    ALTER TABLE ledger_entries ADD COLUMN IF NOT EXISTS numeric_ngn NUMERIC(18, 2) NOT NULL DEFAULT 0;
+    ALTER TABLE ledger_entries ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'COMPLETED';
+    ALTER TABLE ledger_entries ADD COLUMN IF NOT EXISTS meta_json JSONB;
 
     CREATE TABLE IF NOT EXISTS gift_card_submissions (
       id SERIAL PRIMARY KEY,
@@ -350,7 +366,8 @@ app.get('/api/me', authRequired, async (req, res) => {
       wallets,
     });
   } catch (err) {
-    return res.status(500).json({ ok: false, error: 'Failed to load profile.' });
+    console.error('/api/me error:', err);
+    return res.status(500).json({ ok: false, error: `Failed to load profile: ${err.message}` });
   } finally {
     client.release();
   }
@@ -369,6 +386,7 @@ app.get('/api/ledger', authRequired, async (req, res) => {
     );
     return res.json({ ok: true, entries: rows, transactions: rows });
   } catch (err) {
+    console.error('/api/ledger error:', err);
     return res.status(500).json({ ok: false, error: 'Failed to fetch transaction history.' });
   }
 });
@@ -410,6 +428,7 @@ app.post('/api/auth/otp/send', async (req, res) => {
         : {}),
     });
   } catch (err) {
+    console.error('OTP send error:', err);
     return res.status(500).json({ ok: false, error: 'Could not send verification OTP.' });
   }
 });
@@ -452,7 +471,16 @@ app.post('/api/auth/otp/verify', async (req, res) => {
         (requestedUsername || email.split('@')[0] || 'nikofy_user')
           .replace(/[^a-z0-9_]/g, '')
           .slice(0, 24) || 'nikofy_user';
-      const uniqueHandle = `${baseHandle}_${crypto.randomInt(100, 999)}`;
+
+      // Keep clean @username if available; only append digits if taken
+      const { rows: handleTaken } = await client.query(
+        `SELECT id FROM users WHERE LOWER(username) = $1 LIMIT 1`,
+        [baseHandle]
+      );
+      const uniqueHandle = handleTaken.length
+        ? `${baseHandle}_${crypto.randomInt(100, 999)}`
+        : baseHandle;
+
       const randomPassHash = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
       const { rows: created } = await client.query(
         `INSERT INTO users (email, phone, username, password_hash, kyc_tier, kyc_status, account_status)
@@ -484,7 +512,8 @@ app.post('/api/auth/otp/verify', async (req, res) => {
     });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'OTP verification failed.' });
+    console.error('OTP verify error:', err);
+    return res.status(500).json({ ok: false, error: `OTP verification failed: ${err.message}` });
   } finally {
     client.release();
   }
@@ -636,7 +665,7 @@ app.post('/api/security/update', authRequired, async (req, res) => {
     return res.json({ ok: true, message: 'Security settings updated.' });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'Failed to update security settings.' });
+    return res.status(500).json({ ok: false, error: `Failed to update security settings: ${err.message}` });
   } finally {
     client.release();
   }
@@ -702,7 +731,7 @@ app.post('/api/kyc/verify', authRequired, async (req, res) => {
     });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'KYC verification failed.' });
+    return res.status(500).json({ ok: false, error: `KYC verification failed: ${err.message}` });
   } finally {
     client.release();
   }
@@ -830,7 +859,8 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
     }
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'Trade execution failed.' });
+    console.error('Trade execution error:', err);
+    return res.status(500).json({ ok: false, error: `Trade execution failed: ${err.message}` });
   } finally {
     client.release();
   }
@@ -875,14 +905,37 @@ app.post('/api/ngn/deposit/verify', authRequired, async (req, res) => {
     return res.json({ ok: true, reference });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'Deposit verification error.' });
+    console.error('Deposit verify error:', err);
+    return res.status(500).json({ ok: false, error: `Deposit verification error: ${err.message}` });
   } finally {
     client.release();
   }
 });
 
+app.get('/api/p2p/lookup', authRequired, async (req, res) => {
+  const q = String(req.query?.username || req.query?.recipient || req.query?.q || '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase();
+  if (!q) {
+    return res.status(400).json({ ok: false, error: 'Enter a @username or email to search.' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, username, email FROM users WHERE LOWER(username) = $1 OR LOWER(email) = $1 LIMIT 1`,
+      [q]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ ok: false, error: `User @${q} not found on Nikofy.ng.` });
+    }
+    return res.json({ ok: true, user: rows[0] });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: `Lookup failed: ${err.message}` });
+  }
+});
+
 app.post('/api/p2p/transfer', authRequired, async (req, res) => {
-  const recipientQuery = String(req.body?.recipient || '')
+  const recipientQuery = String(req.body?.recipient || req.body?.username || '')
     .trim()
     .replace(/^@+/, '')
     .toLowerCase();
@@ -909,7 +962,10 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
     );
     if (!recRows.length) {
       await client.query('ROLLBACK');
-      return res.status(404).json({ ok: false, error: 'Recipient account not found.' });
+      return res.status(404).json({
+        ok: false,
+        error: `Recipient @${recipientQuery} not found. Ask them to check their exact @username on Home/Settings.`,
+      });
     }
     const recipient = recRows[0];
     if (recipient.id === req.userId) {
@@ -971,7 +1027,8 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
     return res.json({ ok: true, reference: outRef, recipient: recipient.username });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'P2P transfer failed.' });
+    console.error('P2P transfer error:', err);
+    return res.status(500).json({ ok: false, error: `P2P transfer failed: ${err.message}` });
   } finally {
     client.release();
   }
@@ -1045,7 +1102,8 @@ app.post('/api/ngn/withdraw', authRequired, async (req, res) => {
     return res.json({ ok: true, reference: ref });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'Bank withdrawal failed.' });
+    console.error('Bank withdraw error:', err);
+    return res.status(500).json({ ok: false, error: `Bank withdrawal failed: ${err.message}` });
   } finally {
     client.release();
   }
@@ -1119,7 +1177,8 @@ app.post('/api/crypto/withdraw', authRequired, async (req, res) => {
     return res.json({ ok: true, reference: ref });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'External crypto withdrawal failed.' });
+    console.error('External crypto error:', err);
+    return res.status(500).json({ ok: false, error: `External crypto withdrawal failed: ${err.message}` });
   } finally {
     client.release();
   }
@@ -1176,14 +1235,15 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
     return res.json({ ok: true, reference: ref, amountNgn: amt });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'Bill payment failed.' });
+    console.error('Bill payment error:', err);
+    return res.status(500).json({ ok: false, error: `Bill payment failed: ${err.message}` });
   } finally {
     client.release();
   }
 });
 
 // ============================================================================
-// GIFT CARDS PORTAL & GAMING COINS TOP-UP (+10% COMMISSION)
+// GIFT CARDS PORTAL & GSUBZ GAMING COINS TOP-UP (+10% COMMISSION)
 // ============================================================================
 app.post('/api/gift-cards/submit', authRequired, async (req, res) => {
   const {
@@ -1224,7 +1284,7 @@ app.post('/api/gift-cards/submit', authRequired, async (req, res) => {
     );
     return res.json({ ok: true, id: ref, reference: ref, status: 'PENDING_OFFLINE_REDEMPTION' });
   } catch (err) {
-    return res.status(500).json({ ok: false, error: 'Could not save gift card submission.' });
+    return res.status(500).json({ ok: false, error: `Could not save gift card submission: ${err.message}` });
   }
 });
 
@@ -1280,30 +1340,46 @@ app.post('/api/gift-cards/:reference/approve', authRequired, async (req, res) =>
     return res.json({ ok: true, reference: refParam, creditedNgn: payoutNgn });
   } catch (err) {
     await client.query('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'Failed to approve gift card credit.' });
+    return res.status(500).json({ ok: false, error: `Failed to approve gift card credit: ${err.message}` });
   } finally {
     client.release();
   }
 });
 
-// Hook ready for tomorrow's live gaming supplier API integration
+// GSUBZ Gaming Supplier Integration (FormData request + JSON response)
 async function dispatchLiveGamingTopup({ gameCode, packCode, playerId, serverId, ref }) {
-  if (!process.env.GAMING_API_URL || !process.env.GAMING_API_KEY) {
+  const apiUrl = String(process.env.GAMING_API_URL || 'https://api.gsubz.com').replace(/\/$/, '');
+  const apiKey = String(process.env.GAMING_API_KEY || '').trim();
+
+  if (!apiKey) {
     return { liveMode: false, providerStatus: 'QUEUED_FOR_LIVE_PROVIDER' };
   }
-  const resp = await fetch(`${process.env.GAMING_API_URL}/topup`, {
+
+  const form = new FormData();
+  form.append('game', gameCode);
+  form.append('package', packCode);
+  form.append('playerId', playerId);
+  if (serverId) form.append('serverId', serverId);
+  form.append('requestID', ref);
+
+  const resp = await fetch(`${apiUrl}/api/games/buy/`, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${process.env.GAMING_API_KEY}`,
+      Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({ gameCode, packCode, playerId, serverId, reference: ref }),
+    body: form,
   });
+
   const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    throw new Error(data?.message || 'Live gaming provider rejected top-up');
+  if (!resp.ok || data.status === 'error' || Number(data.code) >= 400) {
+    throw new Error(data?.message || data?.description || 'GSUBZ gaming top-up failed');
   }
-  return { liveMode: true, providerStatus: 'DELIVERED', providerData: data };
+
+  return {
+    liveMode: true,
+    providerStatus: data?.orderStatus || 'DELIVERED',
+    providerData: data,
+  };
 }
 
 app.post('/api/gaming/topup', authRequired, async (req, res) => {
@@ -1384,9 +1460,20 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
     });
   } catch (err) {
     await client.query('ROLLBACK');
+    console.error('Gaming topup error:', err);
     return res.status(500).json({ ok: false, error: err.message || 'Gaming top-up failed.' });
   } finally {
     client.release();
+  }
+});
+
+// GSUBZ Webhook receiver (set https://your-render-url.onrender.com/api/webhooks/gsubz in GSUBZ Key Settings)
+app.post('/api/webhooks/gsubz', async (req, res) => {
+  try {
+    console.log('GSUBZ webhook received:', JSON.stringify(req.body || {}));
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    return res.status(200).json({ ok: true });
   }
 });
 
