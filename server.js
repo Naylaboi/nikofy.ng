@@ -83,12 +83,43 @@ async function initDatabase() {
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS network VARCHAR(32);
     ALTER TABLE wallets ALTER COLUMN network DROP NOT NULL;
 
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'wallets' AND column_name = 'balance_minor' AND data_type <> 'bigint'
+      ) THEN
+        ALTER TABLE wallets
+        ALTER COLUMN balance_minor TYPE BIGINT
+        USING (
+          CASE
+            WHEN balance_minor::text ~ '^-?[0-9]+$' THEN balance_minor::text::bigint
+            ELSE 0::bigint
+          END
+        );
+      END IF;
+
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'wallets' AND column_name = 'minor_unit' AND data_type <> 'bigint'
+      ) THEN
+        ALTER TABLE wallets
+        ALTER COLUMN minor_unit TYPE BIGINT
+        USING (
+          CASE
+            WHEN minor_unit::text ~ '^-?[0-9]+$' THEN minor_unit::text::bigint
+            ELSE 0::bigint
+          END
+        );
+      END IF;
+    END $$;
+
     UPDATE wallets
     SET asset = COALESCE(NULLIF(asset, ''), NULLIF(currency, ''), 'NGN'),
         currency = COALESCE(NULLIF(currency, ''), NULLIF(asset, ''), 'NGN'),
         network = COALESCE(NULLIF(network, ''), 'NATIVE'),
-        balance_minor = COALESCE(balance_minor, minor_unit, 0),
-        minor_unit = COALESCE(minor_unit, balance_minor, 0)
+        balance_minor = COALESCE(balance_minor, minor_unit, 0::bigint),
+        minor_unit = COALESCE(minor_unit, balance_minor, 0::bigint)
     WHERE asset IS NULL
        OR asset = ''
        OR currency IS NULL
