@@ -73,6 +73,15 @@ async function initDatabase() {
       UNIQUE(user_id, asset)
     );
 
+    DELETE FROM wallets a
+    USING wallets b
+    WHERE a.id < b.id
+      AND a.user_id = b.user_id
+      AND a.asset = b.asset;
+
+    CREATE UNIQUE INDEX IF NOT EXISTS wallets_user_asset_unique_idx
+      ON wallets (user_id, asset);
+
     CREATE TABLE IF NOT EXISTS email_otps (
       id SERIAL PRIMARY KEY,
       email VARCHAR(255) NOT NULL,
