@@ -75,6 +75,9 @@ async function initDatabase() {
 
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS asset VARCHAR(16);
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS balance_minor BIGINT NOT NULL DEFAULT 0;
+    ALTER TABLE wallets ALTER COLUMN balance_minor DROP NOT NULL;
+    ALTER TABLE wallets ADD COLUMN IF NOT EXISTS minor_unit BIGINT NOT NULL DEFAULT 0;
+    ALTER TABLE wallets ALTER COLUMN minor_unit DROP NOT NULL;
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS currency VARCHAR(16);
     ALTER TABLE wallets ALTER COLUMN currency DROP NOT NULL;
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS network VARCHAR(32);
@@ -83,8 +86,17 @@ async function initDatabase() {
     UPDATE wallets
     SET asset = COALESCE(NULLIF(asset, ''), NULLIF(currency, ''), 'NGN'),
         currency = COALESCE(NULLIF(currency, ''), NULLIF(asset, ''), 'NGN'),
-        network = COALESCE(NULLIF(network, ''), 'NATIVE')
-    WHERE asset IS NULL OR asset = '' OR currency IS NULL OR currency = '' OR network IS NULL OR network = '';
+        network = COALESCE(NULLIF(network, ''), 'NATIVE'),
+        balance_minor = COALESCE(balance_minor, minor_unit, 0),
+        minor_unit = COALESCE(minor_unit, balance_minor, 0)
+    WHERE asset IS NULL
+       OR asset = ''
+       OR currency IS NULL
+       OR currency = ''
+       OR network IS NULL
+       OR network = ''
+       OR balance_minor IS NULL
+       OR minor_unit IS NULL;
 
     DELETE FROM wallets a
     USING wallets b
@@ -232,8 +244,8 @@ async function ensureDefaultWallets(client, userId) {
   const assets = ['NGN', 'USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL'];
   for (const asset of assets) {
     await client.query(
-      `INSERT INTO wallets (user_id, asset, currency, network, balance_minor)
-       VALUES ($1, $2, $2, 'NATIVE', 0)
+      `INSERT INTO wallets (user_id, asset, currency, network, balance_minor, minor_unit)
+       VALUES ($1, $2, $2, 'NATIVE', 0, 0)
        ON CONFLICT (user_id, asset) DO NOTHING`,
       [userId, asset]
     );
@@ -242,7 +254,8 @@ async function ensureDefaultWallets(client, userId) {
 
 async function getUserWallets(client, userId) {
   const { rows } = await client.query(
-    `SELECT COALESCE(NULLIF(asset, ''), NULLIF(currency, ''), 'NGN') AS asset, balance_minor
+    `SELECT COALESCE(NULLIF(asset, ''), NULLIF(currency, ''), 'NGN') AS asset,
+            COALESCE(balance_minor, minor_unit, 0) AS balance_minor
      FROM wallets WHERE user_id = $1 ORDER BY asset ASC`,
     [userId]
   );
