@@ -311,11 +311,16 @@ async function getUserWallets(client, userId) {
      FROM wallets WHERE user_id = $1 ORDER BY asset ASC`,
     [userId]
   );
-  return rows.map((r) => ({
-    asset: r.asset,
-    balanceMinor: Number(r.balance_minor),
-    availableBalanceMinor: Number(r.balance_minor),
-  }));
+  return rows.map((r) => {
+    const minor = Number(r.balance_minor || 0);
+    const scale = getAssetScale(r.asset);
+    return {
+      asset: r.asset,
+      balanceMinor: minor,
+      availableBalanceMinor: minor,
+      balance: Number((minor / scale).toFixed(scale === 1e6 ? 6 : 2)),
+    };
+  });
 }
 
 async function applyAutoFreezeRules(client, userId) {
@@ -393,6 +398,7 @@ async function verifyTotpRequirement(client, userId, totpCode, options = {}) {
   if (!u.totp_enabled && requireEvenIfDisabled) {
     return {
       ok: false,
+      requiresTotp: true,
       requiresTotpSetup: true,
       error: 'Enable 6-digit Google Authenticator (2FA) first to perform this action.',
     };
@@ -401,6 +407,7 @@ async function verifyTotpRequirement(client, userId, totpCode, options = {}) {
     return {
       ok: false,
       requiresTotp: true,
+      requiresTotpSetup: false,
       error: 'Valid 6-digit Google Authenticator code required.',
     };
   }
@@ -508,7 +515,7 @@ app.get('/api/ledger', authRequired, async (req, res) => {
 // ============================================================================
 // AUTH (REGISTER, LOGIN & 6-DIGIT EMAIL OTP)
 // ============================================================================
-app.post('/api/auth/register', async (req, res) => {
+async function handleRegister(req, res) {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const phone = String(req.body?.phone || '').trim();
   const rawUser = String(req.body?.username || '').trim().replace(/^@+/, '').toLowerCase();
@@ -547,9 +554,9 @@ app.post('/api/auth/register', async (req, res) => {
   } finally {
     client.release();
   }
-});
+}
 
-app.post('/api/auth/login', async (req, res) => {
+async function handleLogin(req, res) {
   const identifier = String(req.body?.identifier || req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   if (!identifier) {
@@ -562,13 +569,10 @@ app.post('/api/auth/login', async (req, res) => {
       [identifier]
     );
     if (!rows.length) {
-      return res.json({ ok: true, pendingOtp: true });
+      return res.json({ ok: true, requiresOtp: true, pendingOtp: true });
     }
     const u = rows[0];
-    if (u.password_hash) {
-      if (!password) {
-        return res.status(401).json({ ok: false, error: 'Password is required.' });
-      }
+    if (u.password_hash && password) {
       const ok = await bcrypt.compare(password, u.password_hash);
       if (!ok) {
         return res.status(401).json({ ok: false, error: 'Incorrect password.' });
@@ -576,6 +580,7 @@ app.post('/api/auth/login', async (req, res) => {
     }
     return res.json({
       ok: true,
+      requiresOtp: true,
       user: {
         id: u.id,
         email: u.email,
@@ -590,10 +595,10 @@ app.post('/api/auth/login', async (req, res) => {
   } catch (err) {
     return res.status(500).json({ ok: false, error: `Login check failed: ${err.message}` });
   }
-});
+}
 
-app.post('/api/auth/otp/send', async (req, res) => {
-  const email = String(req.body?.email || '').trim().toLowerCase();
+async function handleSendOtp(req, res) {
+  const email = String(req.body?.email || req.body?.identifier || '').trim().toLowerCase();
   const purpose = String(req.body?.purpose || 'LOGIN').toUpperCase();
   if (!email || !email.includes('@')) {
     return res.status(400).json({ ok: false, error: 'Valid email address is required.' });
@@ -635,12 +640,12 @@ app.post('/api/auth/otp/send', async (req, res) => {
     console.error('OTP send error:', err);
     return res.status(500).json({ ok: false, error: 'Could not send verification OTP.' });
   }
-});
+}
 
-app.post('/api/auth/otp/verify', async (req, res) => {
-  const email = String(req.body?.email || '').trim().toLowerCase();
+async function handleVerifyOtp(req, res) {
+  const email = String(req.body?.email || req.body?.identifier || '').trim().toLowerCase();
   const purpose = String(req.body?.purpose || 'LOGIN').toUpperCase();
-  const code = String(req.body?.code || '').trim();
+  const code = String(req.body?.code || req.body?.otp || '').trim();
   const requestedUsername = String(req.body?.username || '').trim().replace(/^@+/, '').toLowerCase();
   const requestedPhone = String(req.body?.phone || '').trim();
 
@@ -690,6 +695,7 @@ app.post('/api/auth/otp/verify', async (req, res) => {
 
     await ensureDefaultWallets(client, user.id);
     const kycState = await applyAutoFreezeRules(client, user.id);
+    const wallets = await getUserWallets(client, user.id);
     await client.query('COMMIT');
 
     const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
@@ -706,6 +712,7 @@ app.post('/api/auth/otp/verify', async (req, res) => {
         accountStatus: kycState.accountStatus,
         totpEnabled: Boolean(user.totp_enabled),
       },
+      wallets,
     });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -714,7 +721,16 @@ app.post('/api/auth/otp/verify', async (req, res) => {
   } finally {
     client.release();
   }
-});
+}
+
+app.post('/api/auth/register', handleRegister);
+app.post('/api/auth/register/initiate', handleSendOtp);
+app.post('/api/auth/register/verify-otp', handleVerifyOtp);
+app.post('/api/auth/login', handleLogin);
+app.post('/api/auth/login/initiate', handleSendOtp);
+app.post('/api/auth/login/verify-otp', handleVerifyOtp);
+app.post('/api/auth/otp/send', handleSendOtp);
+app.post('/api/auth/otp/verify', handleVerifyOtp);
 
 // ============================================================================
 // PASSCODE, SENSITIVE ACCOUNT UPDATES & 2FA (TOTP)
@@ -1130,7 +1146,7 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
   }
 });
 
-// P2P Recipient Lookup — returns `data.recipient` expected by index.html
+// P2P Recipient Lookup — exact handle or email match first
 app.get('/api/p2p/lookup', authRequired, async (req, res) => {
   const q = String(req.query?.username || req.query?.recipient || req.query?.q || '')
     .trim()
@@ -1143,10 +1159,9 @@ app.get('/api/p2p/lookup', authRequired, async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT id, username, email FROM users
-       WHERE LOWER(username) = $1 OR LOWER(username) LIKE $2 OR LOWER(email) = $1
-       ORDER BY (LOWER(username) = $1) DESC
+       WHERE LOWER(username) = $1 OR LOWER(email) = $1
        LIMIT 1`,
-      [q, `${q}_%`]
+      [q]
     );
     if (!rows.length) {
       return res.status(404).json({ ok: false, error: `No Nikofy.ng account found for @${q}.` });
@@ -1161,7 +1176,7 @@ app.get('/api/p2p/lookup', authRequired, async (req, res) => {
   }
 });
 
-// P2P Transfer — accepts { recipientUsername, currency, amount } from index.html
+// P2P Transfer
 app.post('/api/p2p/transfer', authRequired, async (req, res) => {
   const recipientQuery = String(req.body?.recipientUsername || req.body?.recipient || req.body?.username || '')
     .trim()
@@ -1186,10 +1201,9 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
 
     const { rows: recRows } = await client.query(
       `SELECT id, username, email FROM users
-       WHERE LOWER(username) = $1 OR LOWER(username) LIKE $2 OR LOWER(email) = $1
-       ORDER BY (LOWER(username) = $1) DESC
+       WHERE LOWER(username) = $1 OR LOWER(email) = $1
        LIMIT 1`,
-      [recipientQuery, `${recipientQuery}_%`]
+      [recipientQuery]
     );
     if (!recRows.length) {
       await client.query('ROLLBACK');
@@ -1296,7 +1310,7 @@ app.get('/api/bank/resolve', authRequired, async (req, res) => {
   });
 });
 
-app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw'], authRequired, async (req, res) => {
+async function handleNgnWithdrawal(req, res) {
   const {
     bankCode,
     bankName,
@@ -1374,7 +1388,9 @@ app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw'], authRequired, async (req
   } finally {
     client.release();
   }
-});
+}
+
+app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw', '/api/withdrawals/bank', '/api/bank/withdraw'], authRequired, handleNgnWithdrawal);
 
 // External Crypto Send & Deposit Address
 app.post('/api/crypto/external/address', authRequired, async (req, res) => {
