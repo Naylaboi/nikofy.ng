@@ -16,6 +16,9 @@ const app = express();
 const PORT = process.env.PORT || 10000;
 const JWT_SECRET = process.env.JWT_SECRET || 'nikofy-dev-secret-change-in-prod';
 
+const AUTO_FREEZE_NGN_MINOR = Number(process.env.AUTO_FREEZE_NGN_MINOR || 100000000); // ₦1,000,000.00
+const AUTO_FREEZE_USDT_MINOR = Number(process.env.AUTO_FREEZE_USDT_MINOR || 500000); // $5,000.00 (at 1e2)
+
 if (process.env.SENDGRID_API_KEY) {
   sgMail.setApiKey(process.env.SENDGRID_API_KEY);
 }
@@ -271,6 +274,10 @@ function formatNgn(amount) {
   });
 }
 
+function getAssetScale(asset) {
+  return ['BTC', 'ETH', 'BNB', 'SOL'].includes(String(asset || '').toUpperCase()) ? 1e6 : 1e2;
+}
+
 async function ensureDefaultWallets(client, userId) {
   const assets = ['NGN', 'USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL'];
   for (const asset of assets) {
@@ -281,6 +288,20 @@ async function ensureDefaultWallets(client, userId) {
       [userId, asset]
     );
   }
+}
+
+async function setWalletBalanceMinor(client, userId, asset, deltaMinor) {
+  const res = await client.query(
+    `UPDATE wallets
+     SET balance_minor = balance_minor + $1,
+         minor_unit = balance_minor + $1
+     WHERE user_id = $2
+       AND asset = $3
+       AND (balance_minor + $1) >= 0
+     RETURNING balance_minor`,
+    [deltaMinor, userId, asset]
+  );
+  return res;
 }
 
 async function getUserWallets(client, userId) {
@@ -324,7 +345,7 @@ async function applyAutoFreezeRules(client, userId) {
     if (w.asset === 'USDT') usdtMinor = Number(w.balance_minor);
   }
 
-  if (ngnMinor > 100000000 || usdtMinor > 500000) {
+  if (ngnMinor > AUTO_FREEZE_NGN_MINOR || usdtMinor > AUTO_FREEZE_USDT_MINOR) {
     await client.query(`UPDATE users SET account_status = 'FROZEN' WHERE id = $1`, [userId]);
     return { kycTier: user.kyc_tier, accountStatus: 'FROZEN' };
   }
@@ -347,14 +368,14 @@ function authRequired(req, res, next) {
   }
 }
 
-async function verifyPasscodeIfProvided(client, userId, passcode) {
-  if (passcode === undefined || passcode === null || passcode === '') return true;
+async function verifyPasscodeIfProvided(client, userId, passcode, required = false) {
   const { rows } = await client.query(
     `SELECT passcode_hash, pin_hash FROM users WHERE id = $1`,
     [userId]
   );
   const hash = rows[0]?.passcode_hash || rows[0]?.pin_hash;
-  if (!hash) return true;
+  if (!hash) return !required;
+  if (passcode === undefined || passcode === null || passcode === '') return !required;
   if (!/^[0-9]{4}$/.test(String(passcode).trim())) return false;
   return bcrypt.compare(String(passcode).trim(), hash);
 }
@@ -386,6 +407,23 @@ async function verifyTotpRequirement(client, userId, totpCode, options = {}) {
   return { ok: true };
 }
 
+async function requireKycTier2(client, userId) {
+  const { rows } = await client.query(
+    `SELECT kyc_tier, kyc_status FROM users WHERE id = $1`,
+    [userId]
+  );
+  const u = rows[0];
+  if (!u) return { ok: false, error: 'User not found.' };
+  if (u.kyc_tier !== 'TIER_2' || u.kyc_status !== 'Verified') {
+    return {
+      ok: false,
+      requiresKycTier2: true,
+      error: 'Tier 2 (NIN + selfie) KYC verification is required for external withdrawals.',
+    };
+  }
+  return { ok: true };
+}
+
 // ============================================================================
 // HEALTH, SESSION & LEDGER
 // ============================================================================
@@ -406,6 +444,7 @@ app.get('/api/health', async (req, res) => {
 app.get('/api/me', authRequired, async (req, res) => {
   const client = await pool.connect();
   try {
+    await client.query('BEGIN');
     await ensureDefaultWallets(client, req.userId);
     const kycState = await applyAutoFreezeRules(client, req.userId);
     const { rows } = await client.query(
@@ -415,9 +454,13 @@ app.get('/api/me', authRequired, async (req, res) => {
        FROM users WHERE id = $1`,
       [req.userId]
     );
-    if (!rows.length) return res.status(404).json({ ok: false, error: 'User not found.' });
+    if (!rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ ok: false, error: 'User not found.' });
+    }
     const u = rows[0];
     const wallets = await getUserWallets(client, req.userId);
+    await client.query('COMMIT');
 
     return res.json({
       ok: true,
@@ -436,6 +479,7 @@ app.get('/api/me', authRequired, async (req, res) => {
       wallets,
     });
   } catch (err) {
+    await client.query('ROLLBACK');
     console.error('/api/me error:', err);
     return res.status(500).json({ ok: false, error: `Failed to load profile: ${err.message}` });
   } finally {
@@ -521,7 +565,10 @@ app.post('/api/auth/login', async (req, res) => {
       return res.json({ ok: true, pendingOtp: true });
     }
     const u = rows[0];
-    if (password && u.password_hash) {
+    if (u.password_hash) {
+      if (!password) {
+        return res.status(401).json({ ok: false, error: 'Password is required.' });
+      }
       const ok = await bcrypt.compare(password, u.password_hash);
       if (!ok) {
         return res.status(401).json({ ok: false, error: 'Incorrect password.' });
@@ -670,32 +717,164 @@ app.post('/api/auth/otp/verify', async (req, res) => {
 });
 
 // ============================================================================
-// PASSCODE & 2FA (TOTP) — MATCHES BOTH /api/2fa/... AND /api/security/...
+// PASSCODE, SENSITIVE ACCOUNT UPDATES & 2FA (TOTP)
 // ============================================================================
-app.post('/api/security/passcode/set', authRequired, async (req, res) => {
-  const passcode = String(req.body?.passcode || '').trim();
+async function handlePasscodeUpdate(req, res) {
+  const passcode = String(req.body?.passcode || req.body?.pin || '').trim();
+  const finalTotp = req.body?.totpCode || req.body?.code || req.body?.totp || '';
   if (!/^[0-9]{4}$/.test(passcode)) {
     return res.status(400).json({ ok: false, error: 'Passcode must be 4 digits.' });
   }
+
+  const client = await pool.connect();
   try {
+    await client.query('BEGIN');
+    const totpCheck = await verifyTotpRequirement(client, req.userId, finalTotp, {
+      requireEvenIfDisabled: true,
+    });
+    if (!totpCheck.ok) {
+      await client.query('ROLLBACK');
+      return res.status(401).json(totpCheck);
+    }
+
     const hash = await bcrypt.hash(passcode, 10);
-    await pool.query(
+    await client.query(
       `UPDATE users SET passcode_hash = $1, pin_hash = $1 WHERE id = $2`,
       [hash, req.userId]
     );
-    return res.json({ ok: true, message: '4-digit transaction passcode saved.' });
+    await client.query('COMMIT');
+    return res.json({ ok: true, message: '4-digit transaction passcode updated.' });
   } catch (err) {
+    await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: 'Could not save passcode.' });
+  } finally {
+    client.release();
+  }
+}
+
+app.post(['/api/security/passcode/set', '/api/security/passcode/change', '/api/security/pin/change'], authRequired, handlePasscodeUpdate);
+
+app.post('/api/security/passcode/verify', authRequired, async (req, res) => {
+  const passcode = String(req.body?.passcode || req.body?.pin || '').trim();
+  const client = await pool.connect();
+  try {
+    const valid = await verifyPasscodeIfProvided(client, req.userId, passcode, true);
+    if (!valid) return res.status(400).json({ ok: false, error: 'Incorrect 4-digit passcode.' });
+    return res.json({ ok: true });
+  } finally {
+    client.release();
   }
 });
 
-app.post('/api/security/passcode/verify', authRequired, async (req, res) => {
-  const passcode = String(req.body?.passcode || '').trim();
+app.post('/api/security/password/change', authRequired, async (req, res) => {
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || req.body?.password || '');
+  const finalTotp = req.body?.totpCode || req.body?.code || req.body?.totp || '';
+
+  if (newPassword.length < 6) {
+    return res.status(400).json({ ok: false, error: 'New password must be at least 6 characters.' });
+  }
+
   const client = await pool.connect();
   try {
-    const valid = await verifyPasscodeIfProvided(client, req.userId, passcode);
-    if (!valid) return res.status(400).json({ ok: false, error: 'Incorrect 4-digit passcode.' });
-    return res.json({ ok: true });
+    await client.query('BEGIN');
+    const totpCheck = await verifyTotpRequirement(client, req.userId, finalTotp, {
+      requireEvenIfDisabled: true,
+    });
+    if (!totpCheck.ok) {
+      await client.query('ROLLBACK');
+      return res.status(401).json(totpCheck);
+    }
+
+    const { rows } = await client.query(`SELECT password_hash FROM users WHERE id = $1`, [req.userId]);
+    if (!rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ ok: false, error: 'User not found.' });
+    }
+    if (rows[0].password_hash && currentPassword) {
+      const match = await bcrypt.compare(currentPassword, rows[0].password_hash);
+      if (!match) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Current password is incorrect.' });
+      }
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await client.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [newHash, req.userId]);
+    await client.query('COMMIT');
+    return res.json({ ok: true, message: 'Login password updated.' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Could not update password.' });
+  } finally {
+    client.release();
+  }
+});
+
+app.post('/api/security/email/change', authRequired, async (req, res) => {
+  const newEmail = String(req.body?.newEmail || req.body?.email || '').trim().toLowerCase();
+  const finalTotp = req.body?.totpCode || req.body?.code || req.body?.totp || '';
+
+  if (!newEmail || !newEmail.includes('@')) {
+    return res.status(400).json({ ok: false, error: 'Valid new email address is required.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const totpCheck = await verifyTotpRequirement(client, req.userId, finalTotp, {
+      requireEvenIfDisabled: true,
+    });
+    if (!totpCheck.ok) {
+      await client.query('ROLLBACK');
+      return res.status(401).json(totpCheck);
+    }
+
+    const taken = await client.query(
+      `SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2`,
+      [newEmail, req.userId]
+    );
+    if (taken.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'Email address is already in use.' });
+    }
+
+    await client.query(`UPDATE users SET email = $1 WHERE id = $2`, [newEmail, req.userId]);
+    await client.query('COMMIT');
+    return res.json({ ok: true, email: newEmail, message: 'Email address updated.' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Could not update email address.' });
+  } finally {
+    client.release();
+  }
+});
+
+app.post('/api/security/phone/change', authRequired, async (req, res) => {
+  const newPhone = String(req.body?.newPhone || req.body?.phone || '').trim();
+  const finalTotp = req.body?.totpCode || req.body?.code || req.body?.totp || '';
+
+  if (!newPhone || newPhone.length < 7) {
+    return res.status(400).json({ ok: false, error: 'Valid phone number is required.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const totpCheck = await verifyTotpRequirement(client, req.userId, finalTotp, {
+      requireEvenIfDisabled: true,
+    });
+    if (!totpCheck.ok) {
+      await client.query('ROLLBACK');
+      return res.status(401).json(totpCheck);
+    }
+
+    await client.query(`UPDATE users SET phone = $1 WHERE id = $2`, [newPhone, req.userId]);
+    await client.query('COMMIT');
+    return res.json({ ok: true, phone: newPhone, message: 'Phone number updated.' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Could not update phone number.' });
   } finally {
     client.release();
   }
@@ -821,7 +1000,8 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
       return res.status(403).json({ ok: false, error: 'Account is frozen. Upgrade to Tier 2 (NIN) to trade.' });
     }
 
-    const scale = ['BTC', 'ETH', 'BNB', 'SOL'].includes(asset) ? 1e6 : 1e2;
+    const scale = getAssetScale(asset);
+    const decimals = scale === 1e6 ? 6 : 2;
     const ref = makeRef('TRD');
 
     if (side === 'BUY') {
@@ -832,23 +1012,16 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
         return res.status(400).json({ ok: false, error: 'Invalid NGN amount.' });
       }
 
-      const debit = await client.query(
-        `UPDATE wallets SET balance_minor = balance_minor - $1
-         WHERE user_id = $2 AND asset = 'NGN' AND balance_minor >= $1`,
-        [ngnMinor, req.userId]
-      );
+      const debit = await setWalletBalanceMinor(client, req.userId, 'NGN', -ngnMinor);
       if (debit.rowCount === 0) {
         await client.query('ROLLBACK');
         return res.status(400).json({ ok: false, error: 'Insufficient NGN balance.' });
       }
 
-      const cryptoCredited = (ngnAmount * 0.995) / rateNgn;
+      const cryptoCredited = Number(((ngnAmount * 0.995) / rateNgn).toFixed(decimals));
       const cryptoMinor = Math.round(cryptoCredited * scale);
 
-      await client.query(
-        `UPDATE wallets SET balance_minor = balance_minor + $1 WHERE user_id = $2 AND asset = $3`,
-        [cryptoMinor, req.userId, asset]
-      );
+      await setWalletBalanceMinor(client, req.userId, asset, cryptoMinor);
 
       await client.query(
         `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, meta_json)
@@ -856,17 +1029,18 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
         [
           req.userId,
           ref,
-          `Bought ${cryptoCredited.toFixed(scale === 1e6 ? 6 : 2)} ${asset}`,
+          `Bought ${cryptoCredited.toFixed(decimals)} ${asset}`,
           `Paid ${formatNgn(ngnAmount)}`,
-          `+${cryptoCredited.toFixed(scale === 1e6 ? 6 : 2)} ${asset}`,
+          `+${cryptoCredited.toFixed(decimals)} ${asset}`,
           -ngnAmount,
           JSON.stringify({ side, asset, ngnAmount, cryptoCredited, rateNgn }),
         ]
       );
 
       await applyAutoFreezeRules(client, req.userId);
+      const wallets = await getUserWallets(client, req.userId);
       await client.query('COMMIT');
-      return res.json({ ok: true, reference: ref, cryptoCredited });
+      return res.json({ ok: true, reference: ref, cryptoCredited, wallets });
     } else {
       const cryptoAmount = Number(req.body?.cryptoAmount || 0);
       const cryptoMinor = Math.round(cryptoAmount * scale);
@@ -875,11 +1049,7 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
         return res.status(400).json({ ok: false, error: 'Invalid crypto amount.' });
       }
 
-      const debit = await client.query(
-        `UPDATE wallets SET balance_minor = balance_minor - $1
-         WHERE user_id = $2 AND asset = $3 AND balance_minor >= $1`,
-        [cryptoMinor, req.userId, asset]
-      );
+      const debit = await setWalletBalanceMinor(client, req.userId, asset, -cryptoMinor);
       if (debit.rowCount === 0) {
         await client.query('ROLLBACK');
         return res.status(400).json({ ok: false, error: `Insufficient ${asset} balance.` });
@@ -888,10 +1058,7 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
       const ngnCredited = Number((cryptoAmount * rateNgn * 0.995).toFixed(2));
       const ngnMinor = Math.round(ngnCredited * 100);
 
-      await client.query(
-        `UPDATE wallets SET balance_minor = balance_minor + $1 WHERE user_id = $2 AND asset = 'NGN'`,
-        [ngnMinor, req.userId]
-      );
+      await setWalletBalanceMinor(client, req.userId, 'NGN', ngnMinor);
 
       await client.query(
         `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, meta_json)
@@ -908,8 +1075,9 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
       );
 
       await applyAutoFreezeRules(client, req.userId);
+      const wallets = await getUserWallets(client, req.userId);
       await client.query('COMMIT');
-      return res.json({ ok: true, reference: ref, ngnCredited });
+      return res.json({ ok: true, reference: ref, ngnCredited, wallets });
     }
   } catch (err) {
     await client.query('ROLLBACK');
@@ -934,17 +1102,15 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
 
     const existing = await client.query(`SELECT id FROM ledger_entries WHERE reference = $1`, [reference]);
     if (existing.rows.length) {
-      await client.query('ROLLBACK');
-      return res.json({ ok: true, reference, creditedNgn: amountNgn, message: 'Deposit already recorded.' });
+      const wallets = await getUserWallets(client, req.userId);
+      await client.query('COMMIT');
+      return res.json({ ok: true, reference, creditedNgn: amountNgn, wallets, message: 'Deposit already recorded.' });
     }
 
     const creditNgn = amountNgn > 0 ? amountNgn : 0;
     const creditMinor = Math.round(creditNgn * 100);
     if (creditMinor > 0) {
-      await client.query(
-        `UPDATE wallets SET balance_minor = balance_minor + $1 WHERE user_id = $2 AND asset = 'NGN'`,
-        [creditMinor, req.userId]
-      );
+      await setWalletBalanceMinor(client, req.userId, 'NGN', creditMinor);
       await client.query(
         `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn)
          VALUES ($1, $2, 'NGN_DEPOSIT', 'NGN Wallet Deposit (Paystack)', $3, $4, $5)`,
@@ -953,8 +1119,9 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
     }
 
     await applyAutoFreezeRules(client, req.userId);
+    const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference, creditedNgn: creditNgn });
+    return res.json({ ok: true, reference, creditedNgn: creditNgn, wallets });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: `Deposit verification error: ${err.message}` });
@@ -1040,27 +1207,20 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
     await ensureDefaultWallets(client, req.userId);
     await ensureDefaultWallets(client, recipient.id);
 
-    const scale = ['BTC', 'ETH', 'BNB', 'SOL'].includes(asset) ? 1e6 : 1e2;
+    const scale = getAssetScale(asset);
     const minor = Math.round(amount * scale);
     if (!(minor > 0)) {
       await client.query('ROLLBACK');
       return res.status(400).json({ ok: false, error: 'Transfer amount too small.' });
     }
 
-    const debit = await client.query(
-      `UPDATE wallets SET balance_minor = balance_minor - $1
-       WHERE user_id = $2 AND asset = $3 AND balance_minor >= $1`,
-      [minor, req.userId, asset]
-    );
+    const debit = await setWalletBalanceMinor(client, req.userId, asset, -minor);
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({ ok: false, error: `Insufficient ${asset} balance.` });
     }
 
-    await client.query(
-      `UPDATE wallets SET balance_minor = balance_minor + $1 WHERE user_id = $2 AND asset = $3`,
-      [minor, recipient.id, asset]
-    );
+    await setWalletBalanceMinor(client, recipient.id, asset, minor);
 
     const outRef = makeRef('P2POUT');
     const inRef = makeRef('P2PIN');
@@ -1086,8 +1246,9 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
     );
 
     await applyAutoFreezeRules(client, recipient.id);
+    const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference: outRef, recipient: recipient.username });
+    return res.json({ ok: true, reference: outRef, recipient: recipient.username, wallets });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('P2P transfer error:', err);
@@ -1168,6 +1329,12 @@ app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw'], authRequired, async (req
       return res.status(400).json({ ok: false, error: 'Invalid 4-digit passcode.' });
     }
 
+    const kycCheck = await requireKycTier2(client, req.userId);
+    if (!kycCheck.ok) {
+      await client.query('ROLLBACK');
+      return res.status(403).json(kycCheck);
+    }
+
     const totpCheck = await verifyTotpRequirement(client, req.userId, finalTotp, {
       requireEvenIfDisabled: true,
     });
@@ -1176,11 +1343,8 @@ app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw'], authRequired, async (req
       return res.status(401).json(totpCheck);
     }
 
-    const debit = await client.query(
-      `UPDATE wallets SET balance_minor = balance_minor - $1
-       WHERE user_id = $2 AND asset = 'NGN' AND balance_minor >= $1`,
-      [totalMinor, req.userId]
-    );
+    await ensureDefaultWallets(client, req.userId);
+    const debit = await setWalletBalanceMinor(client, req.userId, 'NGN', -totalMinor);
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({ ok: false, error: 'Insufficient NGN balance.' });
@@ -1201,8 +1365,9 @@ app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw'], authRequired, async (req
       ]
     );
 
+    const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference: ref });
+    return res.json({ ok: true, reference: ref, wallets });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: `Bank withdrawal failed: ${err.message}` });
@@ -1240,7 +1405,6 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
   } = req.body || {};
   const finalTotp = totpCode || code || totp || '';
   const sym = String(asset || 'USDT').toUpperCase();
-  const balKey = sym === 'USDC' ? 'USDT' : sym;
   const totalMinor =
     amountMinor !== undefined
       ? Number(amountMinor) + Number(gasFeeMinor || 0)
@@ -1267,14 +1431,16 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
       return res.status(401).json(totpCheck);
     }
 
-    const debit = await client.query(
-      `UPDATE wallets SET balance_minor = balance_minor - $1
-       WHERE user_id = $2 AND asset = $3 AND balance_minor >= $1`,
-      [totalMinor, req.userId, balKey]
-    );
+    await ensureDefaultWallets(client, req.userId);
+    let debit = await setWalletBalanceMinor(client, req.userId, sym, -totalMinor);
+    let chargedAsset = sym;
+    if (debit.rowCount === 0 && sym === 'USDC') {
+      debit = await setWalletBalanceMinor(client, req.userId, 'USDT', -totalMinor);
+      chargedAsset = 'USDT';
+    }
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ ok: false, error: `Insufficient ${balKey} balance.` });
+      return res.status(400).json({ ok: false, error: `Insufficient ${chargedAsset} balance.` });
     }
 
     const ref = makeRef('EXT');
@@ -1291,8 +1457,9 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
       ]
     );
 
+    const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference: ref });
+    return res.json({ ok: true, reference: ref, wallets });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: `External crypto withdrawal failed: ${err.message}` });
@@ -1320,12 +1487,9 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Invalid 4-digit passcode.' });
     }
 
+    await ensureDefaultWallets(client, req.userId);
     const minor = Math.round(amt * 100);
-    const debit = await client.query(
-      `UPDATE wallets SET balance_minor = balance_minor - $1
-       WHERE user_id = $2 AND asset = 'NGN' AND balance_minor >= $1`,
-      [minor, req.userId]
-    );
+    const debit = await setWalletBalanceMinor(client, req.userId, 'NGN', -minor);
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({ ok: false, error: 'Insufficient NGN balance for bill payment.' });
@@ -1347,8 +1511,9 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
       ]
     );
 
+    const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference: ref, amountNgn: amt });
+    return res.json({ ok: true, reference: ref, amountNgn: amt, wallets });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: `Bill payment failed: ${err.message}` });
@@ -1457,11 +1622,8 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Invalid 4-digit passcode.' });
     }
 
-    const debit = await client.query(
-      `UPDATE wallets SET balance_minor = balance_minor - $1
-       WHERE user_id = $2 AND asset = 'NGN' AND balance_minor >= $1`,
-      [totalMinor, req.userId]
-    );
+    await ensureDefaultWallets(client, req.userId);
+    const debit = await setWalletBalanceMinor(client, req.userId, 'NGN', -totalMinor);
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({ ok: false, error: 'Insufficient NGN balance for gaming top-up.' });
@@ -1500,6 +1662,7 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
       ]
     );
 
+    const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
     return res.json({
       ok: true,
@@ -1507,6 +1670,7 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
       baseNgn: cleanBase,
       commissionNgn,
       totalNgn,
+      wallets,
       ...providerResult,
     });
   } catch (err) {
