@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nikofy — Fast, Secure, Smart Digital Services</title>
+  <style>
+    :root[data-theme="dark"] {
+      --bg: #080d16;
+      --surface: #0f172a;
+      --card: #131d33;
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #10b981;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.1);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #059669;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    /* Header & Top-Right 3-Line Menu */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.9rem 6%;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-link { display: flex; align-items: center; text-decoration: none; }
+    .brand-link img { height: 42px; width: auto; object-fit: contain; display: block; }
+
+    .logo-dark { display: none; }
+    .logo-light { display: none; }
+    :root[data-theme="dark"] .logo-dark { display: block; }
+    :root[data-theme="light"] .logo-light { display: block; }
+
+    .header-controls { display: flex; align-items: center; gap: 0.65rem; }
+
+    .theme-btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.55rem 0.8rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .menu-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .menu-btn span {
+      width: 20px;
+      height: 2px;
+      background: var(--text);
+      border-radius: 2px;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    .menu-btn.open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+    .menu-btn.open span:nth-child(2) { opacity: 0; }
+    .menu-btn.open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+    /* Dropdown Menu */
+    .dropdown {
+      position: fixed;
+      top: 72px;
+      right: 6%;
+      width: 230px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 0.5rem;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+      display: none;
+      flex-direction: column;
+      gap: 0.35rem;
+      z-index: 99;
+    }
+    .dropdown.show { display: flex; }
+
+    .dropdown a {
+      text-decoration: none;
+      color: var(--text);
+      padding: 0.7rem 0.9rem;
+      border-radius: 9px;
+      font-size: 0.95rem;
+      font-weight: 500;
+    }
+    .dropdown a:hover { background: rgba(37, 99, 235, 0.12); }
+    .dropdown a.primary-item {
+      background: var(--primary);
+      color: #ffffff;
+      text-align: center;
+      font-weight: 600;
+    }
+    .dropdown a.primary-item:hover { background: var(--primary-hover); }
+
+    /* Hero Section */
+    .hero {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 4.5rem 6% 3rem;
+      text-align: center;
+    }
+    .pill {
+      display: inline-block;
+      padding: 0.3rem 0.85rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      color: var(--accent);
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin-bottom: 1rem;
+    }
+    h1 {
+      font-size: clamp(2rem, 4.8vw, 3.2rem);
+      line-height: 1.15;
+      margin-bottom: 1rem;
+    }
+    .hero p {
+      color: var(--muted);
+      max-width: 650px;
+      margin: 0 auto 2rem;
+      font-size: 1.05rem;
+    }
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      gap: 0.9rem;
+      flex-wrap: wrap;
+    }
+    .btn {
+      text-decoration: none;
+      padding: 0.85rem 1.6rem;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.98rem;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-outline { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+
+    /* Services Grid */
+    .section {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 2rem 6% 4.5rem;
+    }
+    .section-title { font-size: 1.5rem; margin-bottom: 0.4rem; }
+    .section-sub { color: var(--muted); margin-bottom: 1.75rem; font-size: 0.98rem; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1.25rem;
+    }
+
+    .service-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      transition: transform 0.2s ease;
+    }
+    .service-card:hover { transform: translateY(-3px); }
+
+    .service-card img {
+      width: 100%;
+      height: 145px;
+      object-fit: cover;
+      display: block;
+      background: #1e293b;
+    }
+
+    .service-body { padding: 1rem; }
+    .service-body h3 { font-size: 1.05rem; margin-bottom: 0.3rem; }
+    .service-body p { color: var(--muted); font-size: 0.88rem; }
+
+    footer {
+      text-align: center;
+      padding: 2rem 6%;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="index.html" class="brand-link" aria-label="Nikofy Home">
+      <img src="assets/1000305422.jpg" alt="Nikofy Dark Logo" class="logo-dark" />
+      <img src="assets/1000305421.jpg" alt="Nikofy Light Logo" class="logo-light" />
+    </a>
+
+    <div class="header-controls">
+      <button class="theme-btn" id="themeToggle" type="button">Light / Dark</button>
+      <button class="menu-btn" id="menuToggle" type="button" aria-label="Open menu">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="dropdown" id="dropdownMenu">
+    <a href="app.html?mode=signup" class="primary-item">Sign Up</a>
+    <a href="app.html?mode=login">Sign In</a>
+    <a href="mailto:support@nikofy.ng">Contact Support</a>
+  </nav>
+
+  <main>
+    <section class="hero">
+      <span class="pill">Fast • Secure • Smart</span>
+      <h1>Everything You Need in One Platform — Gaming, TV, Bills & Crypto</h1>
+      <p>
+        Nikofy brings Call of Duty Mobile top-ups, TV subscriptions, mobile data & airtime, and crypto wallets (BTC, ETH & USDT) together in one straightforward experience.
+      </p>
+      <div class="cta-row">
+        <a href="app.html?mode=signup" class="btn btn-primary">Create an Account</a>
+        <a href="app.html?mode=login" class="btn btn-outline">Sign In</a>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">What You Can Do on Nikofy</h2>
+      <p class="section-sub">Explore supported services before signing up or signing in.</p>
+
+      <div class="grid">
+        <div class="service-card">
+          <img src="assets/1000317566.jpg" alt="Call of Duty Mobile" />
+          <div class="service-body">
+            <h3>Call of Duty Mobile (CODM)</h3>
+            <p>Quick CP and gaming top-ups for players and squads.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/1000317564.jpg" alt="CODM Tactical Operators" />
+          <div class="service-body">
+            <h3>Gaming Essentials</h3>
+            <p>Smooth digital top-ups built for mobile gamers.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/1000319054.jpg" alt="MTN Nigeria" />
+          <div class="service-body">
+            <h3>MTN</h3>
+            <p>Data bundles and airtime top-ups without stress.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/glo.jpg" alt="Glo Nigeria" />
+          <div class="service-body">
+            <h3>Glo</h3>
+            <p>Fast Glo airtime and data recharge anytime.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/1000319059.png" alt="Airtel Nigeria" />
+          <div class="service-body">
+            <h3>Airtel</h3>
+            <p>Instant mobile data and airtime recharge.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/1000319060.jpg" alt="DStv" />
+          <div class="service-body">
+            <h3>DStv</h3>
+            <p>Renew your DStv subscription and stay connected.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/1000319061.jpg" alt="GOtv" />
+          <div class="service-body">
+            <h3>GOtv</h3>
+            <p>Easy GOtv package renewals anytime.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/startimes.jpg" alt="StarTimes" />
+          <div class="service-body">
+            <h3>StarTimes</h3>
+            <p>Quick StarTimes TV subscription renewals.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/1000319062.jpg" alt="Bitcoin BTC" />
+          <div class="service-body">
+            <h3>Bitcoin (BTC)</h3>
+            <p>Manage and track BTC alongside your wallet balance.</p>
+          </div>
+        </div>
+
+        <div class="service-card">
+          <img src="assets/1000319063.jpg" alt="Ethereum ETH" />
+          <div class="service-body">
+            <h3>Ethereum (ETH)</h3>
+            <p>Seamless ETH wallet support with multi-layer security.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Nikofy &copy; 2026 &mdash; Need help? <a href="mailto:support@nikofy.ng" style="color: var(--primary);">Contact Support</a></p>
+  </footer>
+
+  <script>
+    const root = document.documentElement;
+    const themeToggle = document.getElementById('themeToggle');
+    const menuToggle = document.getElementById('menuToggle');
+    const dropdownMenu = document.getElementById('dropdownMenu');
+
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      root.setAttribute('data-theme', 'light');
+    }
+
+    themeToggle.addEventListener('click', () => {
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+    });
+
+    menuToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menuToggle.classList.toggle('open');
+      dropdownMenu.classList.toggle('show');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!dropdownMenu.contains(e.target) && !menuToggle.contains(e.target)) {
+        menuToggle.classList.remove('open');
+        dropdownMenu.classList.remove('show');
+      }
+    });
+  </script>
+</body>
+</html>
