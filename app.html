@@ -5100,67 +5100,44 @@ function renderMyP2pQr() {
   const formattedHandle = `@${rawHandle}`;
   const payload = getMyP2pQrPayload();
 
-  const handlePill =
-    document.getElementById('my-p2p-handle-pill') ||
-    document.getElementById('p2p-my-handle') ||
-    document.querySelector('[data-my-p2p-handle]');
+  const handlePill = document.getElementById('my-p2p-handle-pill');
+  const payloadBox = document.getElementById('my-p2p-qr-payload');
+  const canvas = document.getElementById('my-p2p-qr-canvas');
+
   if (handlePill) handlePill.textContent = formattedHandle;
-
-  const payloadBox =
-    document.getElementById('my-p2p-qr-payload') ||
-    document.getElementById('p2p-qr-payload') ||
-    document.querySelector('[data-p2p-qr-payload]');
   if (payloadBox) payloadBox.textContent = payload;
+  if (!canvas) return;
 
-  const qrTarget =
-    document.getElementById('my-p2p-qr-canvas') ||
-    document.getElementById('p2p-receive-qr') ||
-    document.getElementById('my-p2p-qr') ||
-    document.getElementById('p2p-qr-box');
-  if (!qrTarget) return;
+  canvas.width = 144;
+  canvas.height = 144;
 
-  const renderIntoCanvas = (canvas) => {
-    canvas.width = 160;
-    canvas.height = 160;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
 
-    if (typeof QRCode !== 'undefined' && typeof QRCode.toCanvas === 'function') {
-      QRCode.toCanvas(
-        canvas,
-        payload,
-        { width: 160, margin: 1, color: { dark: '#090D16', light: '#FFFFFF' } },
-        (err) => {
-          if (err) console.warn('QRCode.toCanvas error:', err);
-        }
-      );
-    } else if (typeof QRCode !== 'undefined' && typeof QRCode.toDataURL === 'function') {
-      QRCode.toDataURL(payload, { width: 160, margin: 1 }, (err, dataUrl) => {
-        if (err || !dataUrl || !ctx) return;
-        const img = new Image();
-        img.onload = () => {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        };
-        img.src = dataUrl;
-      });
-    } else {
-      console.warn('QRCode library is not loaded; check qrcode.min.js script tag.');
-    }
-  };
-
-  if (qrTarget.tagName === 'CANVAS') {
-    renderIntoCanvas(qrTarget);
+  if (typeof QRCode !== 'undefined' && typeof QRCode.toCanvas === 'function') {
+    QRCode.toCanvas(
+      canvas,
+      payload,
+      { width: 144, margin: 1, color: { dark: '#090D16', light: '#FFFFFF' } },
+      (err) => {
+        if (err) console.error('QRCode.toCanvas error:', err);
+      }
+    );
+  } else if (typeof QRCode !== 'undefined' && typeof QRCode.toDataURL === 'function') {
+    QRCode.toDataURL(payload, { width: 144, margin: 1 }, (err, dataUrl) => {
+      if (err || !dataUrl || !ctx) return;
+      const img = new Image();
+      img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      img.src = dataUrl;
+    });
   } else {
-    qrTarget.innerHTML = '';
-    const canvas = document.createElement('canvas');
-    canvas.className = 'block mx-auto rounded-lg';
-    qrTarget.appendChild(canvas);
-    renderIntoCanvas(canvas);
+    console.warn('QRCode library not defined on window; check qrcode.min.js load.');
   }
 }
+
 
     function syncAllUI() {
       const tierInfo = KYC_LIMITS[appState.user.kycTier] || KYC_LIMITS.TIER_1;
