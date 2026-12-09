@@ -5089,23 +5089,33 @@
         }
       }
     }
+let p2pQrStream = null;
+let p2pQrRafId = null;
+let p2pQrLastScanAt = 0;
+let p2pQrCanvas = null;
+const P2P_QR_SCAN_INTERVAL_MS = 180;
+
 function getMyP2pQrPayload() {
-  const rawHandle = String(appState?.user?.username || 'nikofyng').replace(/^@+/, '').trim() || 'nikofyng';
-  const userId = appState?.user?.id || 1;
-  return `nikofy:p2p?username=${encodeURIComponent(rawHandle)}&userId=${encodeURIComponent(userId)}`;
+  const rawHandle = String(appState?.user?.username || '@tunde_ng')
+    .replace(/^@+/, '')
+    .trim() || 'tunde_ng';
+  const userId = encodeURIComponent(String(appState?.user?.id || ''));
+  return `nikofy:p2p?username=${encodeURIComponent(rawHandle)}&userId=${userId}`;
 }
 
 function renderMyP2pQr() {
-  const rawHandle = String(appState?.user?.username || 'nikofyng').replace(/^@+/, '').trim() || 'nikofyng';
+  const rawHandle = String(appState?.user?.username || '@tunde_ng')
+    .replace(/^@+/, '')
+    .trim() || 'tunde_ng';
   const formattedHandle = `@${rawHandle}`;
   const payload = getMyP2pQrPayload();
 
-  const handlePill = document.getElementById('my-p2p-handle-pill');
-  const payloadBox = document.getElementById('my-p2p-qr-payload');
+  const pill = document.getElementById('my-p2p-handle-pill');
+  const payloadEl = document.getElementById('my-p2p-qr-payload');
   const canvas = document.getElementById('my-p2p-qr-canvas');
 
-  if (handlePill) handlePill.textContent = formattedHandle;
-  if (payloadBox) payloadBox.textContent = payload;
+  if (pill) pill.textContent = formattedHandle;
+  if (payloadEl) payloadEl.textContent = payload;
   if (!canvas) return;
 
   canvas.width = 144;
@@ -5123,20 +5133,108 @@ function renderMyP2pQr() {
       payload,
       { width: 144, margin: 1, color: { dark: '#090D16', light: '#FFFFFF' } },
       (err) => {
-        if (err) console.error('QRCode.toCanvas error:', err);
+        if (err) console.warn('P2P QR render error:', err);
       }
     );
-  } else if (typeof QRCode !== 'undefined' && typeof QRCode.toDataURL === 'function') {
-    QRCode.toDataURL(payload, { width: 144, margin: 1 }, (err, dataUrl) => {
-      if (err || !dataUrl || !ctx) return;
-      const img = new Image();
-      img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      img.src = dataUrl;
-    });
-  } else {
-    console.warn('QRCode library not defined on window; check qrcode.min.js load.');
   }
 }
+
+function decodeQrFromVideoFrame(video) {
+  if (!video || video.readyState < video.HAVE_CURRENT_DATA) return null;
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (!width || !height || typeof jsQR !== 'function') return null;
+
+  if (!p2pQrCanvas) p2pQrCanvas = document.createElement('canvas');
+  if (p2pQrCanvas.width !== width) p2pQrCanvas.width = width;
+  if (p2pQrCanvas.height !== height) p2pQrCanvas.height = height;
+
+  const ctx = p2pQrCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  ctx.drawImage(video, 0, 0, width, height);
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const code = jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: 'attemptBoth',
+  });
+  return code ? code.data : null;
+}
+
+function scanP2pQrLoop(video, onDetected) {
+  p2pQrRafId = requestAnimationFrame((now) => {
+    if (!p2pQrStream || !video || video.paused || video.ended) return;
+
+    if (now - p2pQrLastScanAt >= P2P_QR_SCAN_INTERVAL_MS) {
+      p2pQrLastScanAt = now;
+      const decoded = decodeQrFromVideoFrame(video);
+      if (decoded) {
+        stopP2pQrCamera();
+        if (typeof onDetected === 'function') onDetected(decoded);
+        return;
+      }
+    }
+
+    scanP2pQrLoop(video, onDetected);
+  });
+}
+
+async function startP2pQrCamera(onDetected = applyScannedRecipientHandle) {
+  const video = document.getElementById('p2p-qr-video');
+  const startBtn = document.getElementById('btn-start-qr-cam');
+  const stopBtn = document.getElementById('btn-stop-qr-cam');
+  const statusEl = document.getElementById('p2p-qr-scan-status');
+
+  stopP2pQrCamera();
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (statusEl) statusEl.textContent = 'Camera not supported in this browser. Upload a QR image instead.';
+    return showToast('Camera not supported here. Try uploading a QR image.', 'info');
+  }
+
+  try {
+    p2pQrStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+    if (video) {
+      video.srcObject = p2pQrStream;
+      video.classList.remove('hidden');
+      await video.play();
+    }
+    if (startBtn) startBtn.classList.add('hidden');
+    if (stopBtn) stopBtn.classList.remove('hidden');
+    if (statusEl) statusEl.textContent = 'Scanning for QR code...';
+
+    p2pQrLastScanAt = 0;
+    scanP2pQrLoop(video, onDetected);
+  } catch (err) {
+    stopP2pQrCamera();
+    if (statusEl) statusEl.textContent = 'Camera permission denied or unavailable. Upload a QR image instead.';
+    showToast(err?.message || 'Unable to open camera. You can upload a QR image.', 'error');
+  }
+}
+
+function stopP2pQrCamera() {
+  if (p2pQrRafId) {
+    cancelAnimationFrame(p2pQrRafId);
+    p2pQrRafId = null;
+  }
+  if (p2pQrStream) {
+    p2pQrStream.getTracks().forEach((track) => track.stop());
+    p2pQrStream = null;
+  }
+  const video = document.getElementById('p2p-qr-video');
+  const startBtn = document.getElementById('btn-start-qr-cam');
+  const stopBtn = document.getElementById('btn-stop-qr-cam');
+  if (video) {
+    video.pause();
+    video.srcObject = null;
+    video.classList.add('hidden');
+  }
+  if (startBtn) startBtn.classList.remove('hidden');
+  if (stopBtn) stopBtn.classList.add('hidden');
+}
+
 
 
     function syncAllUI() {
