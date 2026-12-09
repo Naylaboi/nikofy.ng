@@ -1744,7 +1744,7 @@ app.post('/api/webhooks/gsubz', async (req, res) => {
 });
 
 initDatabase()
-  .then(() => {
+  .then(() => {require('./bot');
     app.listen(PORT, () => {
       console.log(`Nikofy.ng backend listening on port ${PORT}`);
     });
