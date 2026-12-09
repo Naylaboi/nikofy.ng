@@ -5175,10 +5175,7 @@ let p2pQrLastScanAt = 0;
 let p2pQrScanCanvas = null;
 const P2P_QR_SCAN_INTERVAL_MS = 180; // ~5.5 scans/sec instead of every animation frame
 
-let p2pQrScanTimerId = null;
-let p2pQrLastScanAt = 0;
-let p2pQrScanCanvas = null;
-const P2P_QR_SCAN_INTERVAL_MS = 180;
+
 
 function getP2pQrScanCanvas(width, height) {
   if (!p2pQrScanCanvas) {
