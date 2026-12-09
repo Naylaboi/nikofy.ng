@@ -193,6 +193,47 @@ async function initDatabase() {
       status VARCHAR(32) NOT NULL DEFAULT 'PENDING_OFFLINE_REDEMPTION',
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS earn_campaigns (
+      id SERIAL PRIMARY KEY,
+      title TEXT NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+      prize_pool_ngn BIGINT NOT NULL DEFAULT 0,
+      starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      ends_at TIMESTAMPTZ
+    );
+
+    CREATE TABLE IF NOT EXISTS earn_video_codes (
+      id SERIAL PRIMARY KEY,
+      campaign_id INTEGER NOT NULL REFERENCES earn_campaigns(id) ON DELETE CASCADE,
+      video_title TEXT NOT NULL,
+      youtube_url TEXT NOT NULL,
+      secret_code VARCHAR(100) NOT NULL UNIQUE,
+      xp_reward INTEGER NOT NULL CHECK (xp_reward > 0),
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS earn_participants (
+      telegram_id BIGINT PRIMARY KEY,
+      telegram_username VARCHAR(100),
+      user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+      nikofy_username VARCHAR(64) NOT NULL UNIQUE,
+      total_xp INTEGER NOT NULL DEFAULT 0 CHECK (total_xp >= 0),
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TIMESTAMPTZ,
+      joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS earn_redemptions (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL REFERENCES earn_participants(telegram_id) ON DELETE CASCADE,
+      code_id INTEGER NOT NULL REFERENCES earn_video_codes(id) ON DELETE CASCADE,
+      xp_awarded INTEGER NOT NULL CHECK (xp_awarded > 0),
+      redeemed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (telegram_id, code_id)
+    );
   `);
 }
 
