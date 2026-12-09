@@ -5175,6 +5175,11 @@ let p2pQrLastScanAt = 0;
 let p2pQrScanCanvas = null;
 const P2P_QR_SCAN_INTERVAL_MS = 180; // ~5.5 scans/sec instead of every animation frame
 
+let p2pQrScanTimerId = null;
+let p2pQrLastScanAt = 0;
+let p2pQrScanCanvas = null;
+const P2P_QR_SCAN_INTERVAL_MS = 180;
+
 function getP2pQrScanCanvas(width, height) {
   if (!p2pQrScanCanvas) {
     p2pQrScanCanvas = document.createElement('canvas');
@@ -5210,7 +5215,7 @@ function scanP2pQrLoop(video, onDetected) {
       p2pQrLastScanAt = now;
       const decoded = decodeQrFromVideoFrame(video);
       if (decoded) {
-        stopP2pQrCamera();
+        stopP2pQrCamera(video);
         onDetected(decoded);
         return;
       }
@@ -5221,16 +5226,25 @@ function scanP2pQrLoop(video, onDetected) {
 }
 
 async function startP2pQrCamera(videoEl, onDetected, onError) {
-  stopP2pQrCamera();
+  const targetVideo = videoEl || document.getElementById('p2p-qr-video');
+  stopP2pQrCamera(targetVideo);
+
+  if (!targetVideo) {
+    const err = new Error('QR video element not found.');
+    if (typeof onError === 'function') onError(err);
+    else showToast(err.message, 'error');
+    return;
+  }
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' } },
       audio: false,
     });
-    videoEl.srcObject = stream;
-    await videoEl.play();
+    targetVideo.srcObject = stream;
+    await targetVideo.play();
     p2pQrLastScanAt = 0;
-    scanP2pQrLoop(videoEl, onDetected);
+    scanP2pQrLoop(targetVideo, onDetected);
   } catch (err) {
     if (typeof onError === 'function') onError(err);
     else showToast(err?.message || 'Unable to access camera for QR scan.', 'error');
@@ -5242,22 +5256,27 @@ function stopP2pQrCamera(videoEl) {
     cancelAnimationFrame(p2pQrScanTimerId);
     p2pQrScanTimerId = null;
   }
-  const targetVideo = videoEl || document.getElementById('p2p-qr-video');
-  const stream = targetVideo?.srcObject;
-  if (stream && typeof stream.getTracks === 'function') {
-    stream.getTracks().forEach((track) => track.stop());
-  }
-  if (targetVideo) {
-    targetVideo.srcObject = null;
+
+  const candidates = [videoEl, document.getElementById('p2p-qr-video')].filter(Boolean);
+  const seenStreams = new Set();
+
+  for (const el of candidates) {
+    const stream = el.srcObject;
+    if (stream && typeof stream.getTracks === 'function' && !seenStreams.has(stream)) {
+      seenStreams.add(stream);
+      stream.getTracks().forEach((track) => track.stop());
+    }
+    el.srcObject = null;
   }
 }
 
-    if (appState.authenticated) {
-      showAppShell();
-      syncBackendWalletSnapshot();
-    } else if (appState.pendingOtp?.email) {
-      showOtpPanel(appState.pendingOtp.mode, appState.pendingOtp.email);
-    }
+if (appState.authenticated) {
+  showAppShell();
+  syncBackendWalletSnapshot();
+} else if (appState.pendingOtp?.email) {
+  showOtpPanel(appState.pendingOtp.mode, appState.pendingOtp.email);
+}
+
   </script>
 </body>
 </html>
