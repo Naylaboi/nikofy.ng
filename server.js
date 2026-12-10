@@ -1743,6 +1743,130 @@ app.post('/api/webhooks/gsubz', async (req, res) => {
   return res.status(200).json({ ok: true });
 });
 
+// ============================================================================
+// SALES & ADMIN CONSOLE (READ-ONLY SUPPORT + FREEZE ONLY — NO FUND ACCESS)
+// ============================================================================
+const SALES_ADMIN_PASSCODE = process.env.SALES_ADMIN_PASSCODE || '';
+const ADMIN_GATE_SECRET = process.env.ADMIN_GATE_SECRET || JWT_SECRET;
+
+function safeEqualPasscode(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+app.post('/api/admin/unlock', authRequired, async (req, res) => {
+  try {
+    const { passcode } = req.body || {};
+    if (!SALES_ADMIN_PASSCODE || !safeEqualPasscode(passcode, SALES_ADMIN_PASSCODE)) {
+      return res.status(403).json({ ok: false, error: 'Invalid Sales department password.' });
+    }
+
+    const { rows } = await pool.query(`SELECT id, email, username FROM users WHERE id = $1`, [req.userId]);
+    if (!rows.length) {
+      return res.status(404).json({ ok: false, error: 'User not found.' });
+    }
+
+    const adminToken = jwt.sign(
+      {
+        userId: rows[0].id,
+        email: rows[0].email,
+        username: rows[0].username,
+        dept: 'SALES_ADMIN',
+        scope: 'READ_AND_FREEZE_ONLY',
+      },
+      ADMIN_GATE_SECRET,
+      { expiresIn: '4h' }
+    );
+
+    return res.json({ ok: true, adminToken, expiresInSeconds: 14400 });
+  } catch (err) {
+    console.error('/api/admin/unlock error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not unlock Sales admin session.' });
+  }
+});
+
+function requireSalesAdmin(req, res, next) {
+  const rawHeader = req.headers['x-admin-token'] || '';
+  const token = String(rawHeader).startsWith('Bearer ')
+    ? String(rawHeader).slice(7).trim()
+    : String(rawHeader).trim();
+
+  if (!token) {
+    return res.status(401).json({ ok: false, error: 'Sales admin passcode session required.' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, ADMIN_GATE_SECRET);
+    if (decoded.dept !== 'SALES_ADMIN' || decoded.scope !== 'READ_AND_FREEZE_ONLY') {
+      return res.status(403).json({ ok: false, error: 'Forbidden.' });
+    }
+    req.salesAdmin = decoded;
+    return next();
+  } catch (_) {
+    return res.status(401).json({ ok: false, error: 'Sales admin session expired. Enter password again.' });
+  }
+}
+
+app.get('/api/admin/overview', authRequired, requireSalesAdmin, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, email, phone, username, kyc_tier, kyc_status, account_status
+       FROM users
+       ORDER BY id DESC
+       LIMIT 200`
+    );
+
+    const users = rows.map((u) => ({
+      id: u.id,
+      email: u.email,
+      phone: u.phone,
+      username: u.username,
+      kycTier: u.kyc_tier,
+      kycStatus: u.kyc_status,
+      frozen: u.account_status === 'FROZEN',
+    }));
+
+    return res.json({
+      ok: true,
+      admin: { email: req.salesAdmin.email, username: req.salesAdmin.username },
+      stats: {
+        totalUsers: users.length,
+        frozenUsers: users.filter((u) => u.frozen).length,
+        pendingKyc: users.filter((u) => u.kycStatus === 'In Progress').length,
+      },
+      users,
+    });
+  } catch (err) {
+    console.error('/api/admin/overview error:', err);
+    return res.status(500).json({ ok: false, error: 'Failed to load admin overview.' });
+  }
+});
+
+app.patch('/api/admin/users/:id/freeze', authRequired, requireSalesAdmin, async (req, res) => {
+  const userId = Number(req.params.id);
+  const frozen = Boolean(req.body?.frozen);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(400).json({ ok: false, error: 'Valid user ID required.' });
+  }
+
+  try {
+    const nextStatus = frozen ? 'FROZEN' : 'ACTIVE';
+    const { rowCount } = await pool.query(
+      `UPDATE users SET account_status = $1 WHERE id = $2`,
+      [nextStatus, userId]
+    );
+    if (!rowCount) {
+      return res.status(404).json({ ok: false, error: 'User not found.' });
+    }
+    return res.json({ ok: true, id: userId, frozen });
+  } catch (err) {
+    console.error('/api/admin/users/:id/freeze error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not update account freeze status.' });
+  }
+});
+
 initDatabase()
   .then(() => {require('./bot');
     app.listen(PORT, () => {
