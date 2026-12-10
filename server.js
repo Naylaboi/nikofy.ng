@@ -1844,6 +1844,73 @@ app.get('/api/admin/overview', authRequired, requireSalesAdmin, async (req, res)
   }
 });
 
+app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res) => {
+  try {
+    const rawDate = String(req.query?.date || '').trim();
+    const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? rawDate
+      : new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+
+    const overallRes = await pool.query(`
+      SELECT
+        COALESCE(SUM(ABS(numeric_ngn)), 0) AS total_volume_ngn,
+        COALESCE(SUM(CASE WHEN entry_type IN ('BUY_CRYPTO', 'SELL_CRYPTO', 'GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE', 'EXTERNAL_CRYPTO') THEN ABS(numeric_ngn) ELSE 0 END), 0) AS trading_activity_ngn,
+        COALESCE(SUM(CASE WHEN entry_type = 'NGN_DEPOSIT' THEN ABS(numeric_ngn) ELSE 0 END), 0) AS total_deposits_ngn,
+        COALESCE(SUM(CASE WHEN entry_type IN ('NGN_WITHDRAW', 'EXTERNAL_CRYPTO') THEN ABS(numeric_ngn) ELSE 0 END), 0) AS total_withdrawals_ngn,
+        COUNT(*)::int AS total_tx_count
+      FROM ledger_entries
+    `);
+
+    const rolling24hRes = await pool.query(`
+      SELECT
+        COALESCE(SUM(ABS(numeric_ngn)), 0) AS volume_24h_ngn,
+        COALESCE(SUM(CASE WHEN entry_type = 'NGN_DEPOSIT' THEN ABS(numeric_ngn) ELSE 0 END), 0) AS deposits_24h_ngn,
+        COALESCE(SUM(CASE WHEN entry_type IN ('NGN_WITHDRAW', 'EXTERNAL_CRYPTO') THEN ABS(numeric_ngn) ELSE 0 END), 0) AS withdrawals_24h_ngn,
+        COALESCE(SUM(CASE WHEN entry_type IN ('BUY_CRYPTO', 'SELL_CRYPTO', 'GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE') THEN ABS(numeric_ngn) ELSE 0 END), 0) AS trades_24h_ngn,
+        COUNT(*)::int AS tx_count_24h
+      FROM ledger_entries
+      WHERE created_at >= NOW() - INTERVAL '24 hours'
+    `);
+
+    const dateSummaryRes = await pool.query(
+      `
+      SELECT
+        COALESCE(SUM(ABS(numeric_ngn)), 0) AS date_total_ngn,
+        COALESCE(SUM(CASE WHEN entry_type = 'NGN_DEPOSIT' THEN ABS(numeric_ngn) ELSE 0 END), 0) AS date_deposits_ngn,
+        COALESCE(SUM(CASE WHEN entry_type IN ('NGN_WITHDRAW', 'EXTERNAL_CRYPTO') THEN ABS(numeric_ngn) ELSE 0 END), 0) AS date_withdrawals_ngn,
+        COALESCE(SUM(CASE WHEN entry_type IN ('BUY_CRYPTO', 'SELL_CRYPTO', 'GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE') THEN ABS(numeric_ngn) ELSE 0 END), 0) AS date_activity_ngn,
+        COUNT(*)::int AS date_tx_count
+      FROM ledger_entries
+      WHERE DATE(created_at AT TIME ZONE 'Africa/Lagos') = $1::date
+      `,
+      [targetDate]
+    );
+
+    const dateEntriesRes = await pool.query(
+      `
+      SELECT id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, status, created_at
+      FROM ledger_entries
+      WHERE DATE(created_at AT TIME ZONE 'Africa/Lagos') = $1::date
+      ORDER BY created_at DESC, id DESC
+      LIMIT 100
+      `,
+      [targetDate]
+    );
+
+    return res.json({
+      ok: true,
+      overall: overallRes.rows[0],
+      rolling24h: rolling24hRes.rows[0],
+      selectedDate: targetDate,
+      dateSummary: dateSummaryRes.rows[0],
+      dateRecords: dateEntriesRes.rows,
+    });
+  } catch (err) {
+    console.error('/api/admin/analytics error:', err);
+    return res.status(500).json({ ok: false, error: 'Failed to load volume analytics.' });
+  }
+});
+
 app.patch('/api/admin/users/:id/freeze', authRequired, requireSalesAdmin, async (req, res) => {
   const userId = Number(req.params.id);
   const frozen = Boolean(req.body?.frozen);
