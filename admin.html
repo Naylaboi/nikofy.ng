@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nikofy.ng — Sales &amp; Admin Console</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            nikofy: {
+              green: '#064E3B',
+              greenLight: '#065F46',
+              blue: '#0F172A',
+              darkBg: '#090D16',
+              darkCard: '#111827',
+              darkBorder: '#1E293B'
+            }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="min-h-screen bg-nikofy-darkBg text-white font-sans p-4 sm:p-6">
+  <div class="max-w-5xl mx-auto space-y-6">
+    <!-- Top Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4">
+      <div>
+        <h1 class="text-xl font-extrabold tracking-tight">Nikofy Sales &amp; Admin Console</h1>
+        <p id="admin-status" class="text-xs text-slate-400">Waiting for Sales department password...</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="./app.html" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700">Back to App</a>
+        <button id="btn-refresh-admin" type="button" onclick="loadAdminDashboard()" class="px-3 py-2 rounded-xl text-xs font-bold bg-nikofy-green hover:bg-nikofy-greenLight">Refresh</button>
+        <button id="btn-lock-admin" type="button" onclick="lockAdminConsole()" class="hidden px-3 py-2 rounded-xl text-xs font-bold bg-rose-700 hover:bg-rose-600">Lock</button>
+      </div>
+    </header>
+
+    <!-- Sales Department Password Gate -->
+    <section id="admin-passcode-gate" class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-5 space-y-3 max-w-md mx-auto">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-extrabold">Sales Department Password</h2>
+        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">Read &amp; Freeze Only</span>
+      </div>
+      <p class="text-xs text-slate-400 leading-relaxed">
+        Enter the department password to unlock account support and freeze controls. User wallet balances and funds cannot be accessed or edited here.
+      </p>
+      <form onsubmit="unlockAdminWithPassword(event)" class="flex gap-2">
+        <input
+          id="admin-passcode-input"
+          type="password"
+          required
+          autocomplete="off"
+          placeholder="Enter Sales password"
+          class="flex-1 bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+        />
+        <button id="btn-unlock-admin" type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-nikofy-green hover:bg-nikofy-greenLight">
+          Unlock
+        </button>
+      </form>
+      <p id="admin-gate-error" class="hidden text-xs text-rose-400 font-semibold"></p>
+    </section>
+
+    <!-- Blocked / Session Banner -->
+    <div id="admin-blocked" class="hidden bg-rose-950/60 border border-rose-500/40 text-rose-200 rounded-2xl p-5 space-y-2">
+      <h2 class="text-base font-bold">Access Restricted</h2>
+      <p id="admin-blocked-reason" class="text-sm text-rose-200/90">Sign in on app.html first, then unlock with the Sales department password.</p>
+    </div>
+
+    <!-- Main Read-Only & Freeze Console -->
+    <main id="admin-panel" class="hidden space-y-6">
+      <section class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4">
+          <div class="text-xs text-slate-400">Total Users</div>
+          <div id="stat-users" class="text-2xl font-extrabold mt-1">0</div>
+        </div>
+        <div class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4">
+          <div class="text-xs text-slate-400">Frozen Accounts</div>
+          <div id="stat-frozen" class="text-2xl font-extrabold mt-1">0</div>
+        </div>
+        <div class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4">
+          <div class="text-xs text-slate-400">Pending KYC</div>
+          <div id="stat-kyc" class="text-2xl font-extrabold mt-1">0</div>
+        </div>
+        <div class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4">
+          <div class="text-xs text-slate-400">Funds Protection</div>
+          <div id="stat-api" class="text-xs font-bold text-emerald-400 mt-2">Locked (No Balance Access)</div>
+        </div>
+      </section>
+
+      <section class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold">User Accounts &amp; Freeze Control</h2>
+            <p class="text-xs text-slate-400">Support view only — wallet balances are hidden and uneditable.</p>
+          </div>
+          <input
+            id="admin-user-search"
+            type="search"
+            oninput="renderAdminUsers()"
+            placeholder="Filter by email, phone, or handle..."
+            class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl px-3 py-2 text-xs text-white w-full sm:w-64 focus:outline-none focus:border-emerald-500"
+          />
+        </div>
+        <div id="admin-users-list" class="divide-y divide-nikofy-darkBorder text-sm"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'nikofy_ng_state_v1';
+    const ADMIN_SESSION_KEY = 'nikofy_sales_admin_token';
+    const API_BASE_URL = 'https://nikofy-ng-1.onrender.com';
+    let adminUsersCache = [];
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[m]));
+    }
+
+    function getSavedToken() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return '';
+        const parsed = JSON.parse(raw);
+        return typeof parsed?.authToken === 'string' ? parsed.authToken : '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function getAdminToken() {
+      try {
+        return sessionStorage.getItem(ADMIN_SESSION_KEY) || '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function setAdminToken(token) {
+      try {
+        if (token) sessionStorage.setItem(ADMIN_SESSION_KEY, token);
+        else sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      } catch (_) {}
+    }
+
+    function baseAuthHeaders() {
+      const token = getSavedToken();
+      return {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      };
+    }
+
+    function adminHeaders() {
+      const adminToken = getAdminToken();
+      return {
+        ...baseAuthHeaders(),
+        ...(adminToken ? { 'x-admin-token': `Bearer ${adminToken}` } : {})
+      };
+    }
+
+    function showGate(errorMsg = '') {
+      document.getElementById('admin-panel').classList.add('hidden');
+      document.getElementById('btn-lock-admin').classList.add('hidden');
+      document.getElementById('admin-passcode-gate').classList.remove('hidden');
+      const errEl = document.getElementById('admin-gate-error');
+      if (errorMsg) {
+        errEl.textContent = errorMsg;
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+    }
+
+    function showBlocked(msg) {
+      document.getElementById('admin-panel').classList.add('hidden');
+      document.getElementById('admin-blocked').classList.remove('hidden');
+      document.getElementById('admin-blocked-reason').textContent = msg;
+      document.getElementById('admin-status').textContent = 'Access restricted';
+    }
+
+    function lockAdminConsole() {
+      setAdminToken('');
+      adminUsersCache = [];
+      document.getElementById('admin-blocked').classList.add('hidden');
+      document.getElementById('admin-status').textContent = 'Console locked — enter Sales password';
+      showGate();
+    }
+
+    async function unlockAdminWithPassword(e) {
+      e.preventDefault();
+      const token = getSavedToken();
+      if (!token) {
+        showBlocked('No active user session found. Sign in on app.html first, then return here.');
+        return;
+      }
+
+      const input = document.getElementById('admin-passcode-input');
+      const btn = document.getElementById('btn-unlock-admin');
+      const passcode = (input?.value || '').trim();
+      if (!passcode) return;
+
+      btn.disabled = true;
+      btn.textContent = 'Checking...';
+      document.getElementById('admin-blocked').classList.add('hidden');
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/admin/unlock`, {
+          method: 'POST',
+          headers: baseAuthHeaders(),
+          body: JSON.stringify({ passcode })
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok || !data.adminToken) {
+          showGate(data.error || `Invalid Sales password (HTTP ${res.status}).`);
+          return;
+        }
+
+        setAdminToken(data.adminToken);
+        if (input) input.value = '';
+        document.getElementById('admin-passcode-gate').classList.add('hidden');
+        await loadAdminDashboard();
+      } catch (err) {
+        showGate(`Network error reaching server: ${err.message || err}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Unlock';
+      }
+    }
+
+    function renderAdminUsers() {
+      const q = (document.getElementById('admin-user-search').value || '').trim().toLowerCase();
+      const box = document.getElementById('admin-users-list');
+      const filtered = adminUsersCache.filter((u) => {
+        const hay = `${u.email || ''} ${u.username || ''} ${u.phone || ''} ${u.id || ''}`.toLowerCase();
+        return !q || hay.includes(q);
+      });
+
+      if (!filtered.length) {
+        box.innerHTML = '<p class="py-4 text-xs text-slate-400">No matching users found.</p>';
+        return;
+      }
+
+      box.innerHTML = filtered.map((u) => {
+        const isFrozen = Boolean(u.frozen || u.accountStatus === 'FROZEN');
+        const safeId = escapeHtml(u.id);
+        return `
+          <div class="py-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="font-bold">
+                ${escapeHtml(u.username || u.email || 'User')}
+                <span class="text-xs text-slate-400">(${escapeHtml(u.kycTier || 'TIER_1')} · ${escapeHtml(u.kycStatus || 'Unverified')})</span>
+              </div>
+              <div class="text-xs text-slate-400">
+                ${escapeHtml(u.email || '')} ${u.phone ? '· ' + escapeHtml(u.phone) : ''}
+              </div>
+            </div>
+            <button
+              type="button"
+              onclick="toggleUserFreeze('${safeId}', ${!isFrozen})"
+              class="px-3 py-1.5 rounded-xl text-xs font-bold ${isFrozen ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'}"
+            >
+              ${isFrozen ? 'Unfreeze Account' : 'Freeze Account'}
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function toggleUserFreeze(userId, nextFrozen) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}/freeze`, {
+          method: 'PATCH',
+          headers: adminHeaders(),
+          body: JSON.stringify({ frozen: nextFrozen })
+        });
+        if (res.status === 401 || res.status === 403) {
+          setAdminToken('');
+          showGate('Sales session expired. Re-enter password.');
+          return;
+        }
+        if (!res.ok) {
+          alert(`Action failed (HTTP ${res.status})`);
+          return;
+        }
+        await loadAdminDashboard();
+      } catch (err) {
+        alert(`Network error: ${err.message || err}`);
+      }
+    }
+
+    async function loadAdminDashboard() {
+      const token = getSavedToken();
+      if (!token) {
+        showBlocked('No active user session found. Sign in on app.html first, then return here.');
+        return;
+      }
+
+      const adminToken = getAdminToken();
+      if (!adminToken) {
+        document.getElementById('admin-status').textContent = 'Enter Sales department password to unlock';
+        showGate();
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/admin/overview`, {
+          method: 'GET',
+          headers: adminHeaders()
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          setAdminToken('');
+          document.getElementById('admin-status').textContent = 'Session expired — enter Sales password';
+          showGate('Sales session expired or unauthorized. Enter password again.');
+          return;
+        }
+        if (!res.ok) {
+          showBlocked(`Could not load admin overview (HTTP ${res.status}).`);
+          return;
+        }
+
+        const data = await res.json();
+        adminUsersCache = Array.isArray(data.users) ? data.users : [];
+
+        document.getElementById('admin-passcode-gate').classList.add('hidden');
+        document.getElementById('admin-blocked').classList.add('hidden');
+        document.getElementById('admin-panel').classList.remove('hidden');
+        document.getElementById('btn-lock-admin').classList.remove('hidden');
+        document.getElementById('admin-status').textContent = `Unlocked · ${data.admin?.email || 'Sales Dept'} · Funds Protected`;
+
+        document.getElementById('stat-users').textContent = String(data.stats?.totalUsers ?? adminUsersCache.length);
+        document.getElementById('stat-frozen').textContent = String(data.stats?.frozenUsers ?? adminUsersCache.filter((u) => u.frozen).length);
+        document.getElementById('stat-kyc').textContent = String(data.stats?.pendingKyc ?? 0);
+
+        renderAdminUsers();
+      } catch (err) {
+        showBlocked(`Failed to reach Render backend: ${err.message || err}`);
+      }
+    }
+
+    loadAdminDashboard();
+  </script>
+</body>
+</html>
