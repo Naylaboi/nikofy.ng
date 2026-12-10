@@ -384,8 +384,9 @@
       document.getElementById('insp-subtitle').textContent = 'Fetching read-only balance, trading volume & deposit stats...';
 
       try {
-        const res = await fetch(`${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}/inspect`, {
+        const res = await fetch(`${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}/inspect?_t=${Date.now()}`, {
           method: 'GET',
+          cache: 'no-store',
           headers: adminHeaders()
         });
         const data = await res.json().catch(() => ({}));
@@ -478,20 +479,24 @@
       const dateVal = encodeURIComponent(dateInput?.value || '');
 
       try {
-        const res = await fetch(`${API_BASE_URL}/api/admin/analytics?date=${dateVal}`, {
+        const res = await fetch(`${API_BASE_URL}/api/admin/analytics?date=${dateVal}&_t=${Date.now()}`, {
           method: 'GET',
+          cache: 'no-store',
           headers: adminHeaders()
         });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!data.ok) return;
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          document.getElementById('vol-overall-sub').textContent = data.error || `Analytics error (HTTP ${res.status})`;
+          return;
+        }
 
         const ov = data.overall || {};
         const r24 = data.rolling24h || {};
         const ds = data.dateSummary || {};
 
         document.getElementById('vol-overall-total').textContent = fmtNgnAdmin(ov.total_volume_ngn);
-        document.getElementById('vol-overall-sub').textContent = `${Number(ov.total_tx_count || 0)} total records (incl. crypto & gift cards)`;
+        document.getElementById('vol-overall-sub').textContent =
+          `Crypto: ${fmtNgnAdmin(ov.crypto_trade_ngn)} · Gift Cards: ${fmtNgnAdmin(ov.gift_card_ngn)} · ${Number(ov.total_tx_count || 0)} records`;
 
         document.getElementById('vol-24h-total').textContent = fmtNgnAdmin(r24.volume_24h_ngn);
         document.getElementById('vol-24h-deposits').textContent = fmtNgnAdmin(r24.deposits_24h_ngn);
@@ -522,7 +527,9 @@
             </div>
           </div>
         `).join('');
-      } catch (_) {}
+      } catch (err) {
+        document.getElementById('vol-overall-sub').textContent = `Network error: ${err.message || err}`;
+      }
     }
 
     async function toggleUserFreeze(userId, nextFrozen) {
@@ -565,8 +572,9 @@
       }
 
       try {
-        const res = await fetch(`${API_BASE_URL}/api/admin/overview`, {
+        const res = await fetch(`${API_BASE_URL}/api/admin/overview?_t=${Date.now()}`, {
           method: 'GET',
+          cache: 'no-store',
           headers: adminHeaders()
         });
 
