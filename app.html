@@ -3797,6 +3797,61 @@
       saveState();
       renderMarketChart(coin);
     }
+const COINGECKO_IDS = {
+  BTC: 'bitcoin',
+  USDT: 'tether',
+  ETH: 'ethereum',
+  BNB: 'binancecoin',
+  SOL: 'solana',
+};
+
+let marketRefreshTimer = null;
+
+async function refreshLiveMarketPrices() {
+  try {
+    const ids = Object.values(COINGECKO_IDS).join(',');
+    const res = await fetch(
+      `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd,ngn&include_24hr_change=true`
+    );
+    if (!res.ok) return;
+
+    const data = await res.json();
+    const fallbackUsdtNgn = Number(data?.tether?.ngn) || Number(MARKET_COINS.USDT?.price) || 1600;
+
+    Object.entries(COINGECKO_IDS).forEach(([sym, cgId]) => {
+      const entry = data?.[cgId];
+      if (!entry || !MARKET_COINS[sym]) return;
+
+      const ngnPrice = Number(entry.ngn) || (Number(entry.usd) > 0 ? Number(entry.usd) * fallbackUsdtNgn : null);
+      if (!ngnPrice || !Number.isFinite(ngnPrice)) return;
+
+      const changeNum = Number(entry.usd_24h_change);
+      const hasChange = Number.isFinite(changeNum);
+
+      MARKET_COINS[sym].price = Number(ngnPrice.toFixed(2));
+      if (hasChange) {
+        MARKET_COINS[sym].change = `${changeNum >= 0 ? '+' : ''}${changeNum.toFixed(2)}%`;
+        MARKET_COINS[sym].positive = changeNum >= 0;
+      }
+
+      if (Array.isArray(MARKET_COINS[sym].points) && MARKET_COINS[sym].points.length > 0) {
+        MARKET_COINS[sym].points = [...MARKET_COINS[sym].points.slice(1), MARKET_COINS[sym].price];
+      }
+    });
+
+    const activeCoin = appState?.ui?.marketCoin || 'BTC';
+    if (typeof renderMarketChart === 'function') renderMarketChart(activeCoin);
+    if (typeof updateTradeQuote === 'function') updateTradeQuote();
+  } catch (err) {
+    console.warn('Live crypto price refresh skipped:', err?.message || err);
+  }
+}
+
+function startLiveMarketPolling(intervalMs = 60000) {
+  refreshLiveMarketPrices();
+  if (marketRefreshTimer) clearInterval(marketRefreshTimer);
+  marketRefreshTimer = setInterval(refreshLiveMarketPrices, intervalMs);
+}
 
     function renderMarketChart(coinKey) {
       const coin = MARKET_COINS[coinKey] || MARKET_COINS.BTC;
@@ -5381,6 +5436,7 @@ resetIdleLogoutTimer();
     handleGameTitleChange();
     updateGiftCardQuote();
     renderMarketChart(appState.ui.marketCoin || 'BTC');
+startLiveMarketPolling(60000); // refreshes every 60 seconds
 
 if (appState.authenticated) {
   showAppShell();
