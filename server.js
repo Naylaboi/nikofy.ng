@@ -1756,20 +1756,28 @@ function safeEqualPasscode(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function ledgerNgnValueSql(alias = 'ledger_entries') {
+function safeNumericExpr(textExpr) {
   return `
     CASE
-      WHEN ${alias}.entry_type = 'BUY_CRYPTO' THEN COALESCE(
-        NULLIF(${alias}.meta_json->>'ngnAmount', '')::numeric,
-        ABS(${alias}.numeric_ngn),
-        0
-      )
-      WHEN ${alias}.entry_type = 'SELL_CRYPTO' THEN COALESCE(
-        NULLIF(${alias}.meta_json->>'ngnCredited', '')::numeric,
-        ABS(${alias}.numeric_ngn),
-        0
-      )
-      ELSE ABS(COALESCE(${alias}.numeric_ngn, 0))
+      WHEN NULLIF(TRIM(COALESCE(${textExpr}, '')), '') ~ '^-?[0-9]+(\\.[0-9]+)?$'
+      THEN NULLIF(TRIM(${textExpr}), '')::numeric
+      ELSE NULL
+    END
+  `;
+}
+
+function ledgerNgnValueSql(alias = 'l') {
+  const metaBuy = safeNumericExpr(`${alias}.meta_json->>'ngnAmount'`);
+  const metaSell = safeNumericExpr(`${alias}.meta_json->>'ngnCredited'`);
+  const metaTotal = safeNumericExpr(`${alias}.meta_json->>'totalNgn'`);
+  const metaBase = safeNumericExpr(`${alias}.meta_json->>'amountNgn'`);
+  return `
+    CASE
+      WHEN UPPER(TRIM(COALESCE(${alias}.entry_type, ''))) = 'BUY_CRYPTO'
+        THEN COALESCE(ABS(${metaBuy}), ABS(COALESCE(${alias}.numeric_ngn, 0)), 0)
+      WHEN UPPER(TRIM(COALESCE(${alias}.entry_type, ''))) = 'SELL_CRYPTO'
+        THEN COALESCE(ABS(${metaSell}), ABS(COALESCE(${alias}.numeric_ngn, 0)), 0)
+      ELSE COALESCE(ABS(COALESCE(${alias}.numeric_ngn, 0)), ABS(${metaTotal}), ABS(${metaBase}), 0)
     END
   `;
 }
@@ -1870,26 +1878,35 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
       : new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
 
     const valExpr = ledgerNgnValueSql('l');
+    const typeExpr = `UPPER(TRIM(COALESCE(l.entry_type, '')))`;
+    const tradeTypes = `('BUY_CRYPTO', 'SELL_CRYPTO', 'CRYPTO_BUY', 'CRYPTO_SELL', 'TRADE')`;
+    const otherActivityTypes = `('GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE', 'EXTERNAL_CRYPTO')`;
+    const depositTypes = `('NGN_DEPOSIT', 'DEPOSIT')`;
+    const withdrawTypes = `('NGN_WITHDRAW', 'WITHDRAW', 'EXTERNAL_CRYPTO')`;
 
     const overallRes = await pool.query(`
       WITH ledger_agg AS (
         SELECT
           COALESCE(SUM(${valExpr}), 0) AS ledger_total_ngn,
-          COALESCE(SUM(CASE WHEN l.entry_type IN ('BUY_CRYPTO', 'SELL_CRYPTO', 'GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE', 'EXTERNAL_CRYPTO') THEN ${valExpr} ELSE 0 END), 0) AS ledger_activity_ngn,
-          COALESCE(SUM(CASE WHEN l.entry_type = 'NGN_DEPOSIT' THEN ${valExpr} ELSE 0 END), 0) AS total_deposits_ngn,
-          COALESCE(SUM(CASE WHEN l.entry_type IN ('NGN_WITHDRAW', 'EXTERNAL_CRYPTO') THEN ${valExpr} ELSE 0 END), 0) AS total_withdrawals_ngn,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${tradeTypes} THEN ${valExpr} ELSE 0 END), 0) AS crypto_trade_ngn,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${otherActivityTypes} THEN ${valExpr} ELSE 0 END), 0) AS other_activity_ngn,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${depositTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_deposits_ngn,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${withdrawTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_withdrawals_ngn,
           COUNT(*)::int AS ledger_tx_count
         FROM ledger_entries l
       ),
       gc_agg AS (
         SELECT
-          COALESCE(SUM(estimated_payout_ngn), 0) AS gc_volume_ngn,
+          COALESCE(SUM(COALESCE(estimated_payout_ngn, face_value * COALESCE(rate_ngn, 1), 0)), 0) AS gc_volume_ngn,
           COUNT(*)::int AS gc_count
         FROM gift_card_submissions
       )
       SELECT
         (la.ledger_total_ngn + ga.gc_volume_ngn) AS total_volume_ngn,
-        (la.ledger_activity_ngn + ga.gc_volume_ngn) AS trading_activity_ngn,
+        (la.crypto_trade_ngn + la.other_activity_ngn + ga.gc_volume_ngn) AS trading_activity_ngn,
+        la.crypto_trade_ngn,
+        ga.gc_volume_ngn AS gift_card_ngn,
+        la.other_activity_ngn,
         la.total_deposits_ngn,
         la.total_withdrawals_ngn,
         (la.ledger_tx_count + ga.gc_count)::int AS total_tx_count
@@ -1900,19 +1917,19 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
       WITH ledger_24h AS (
         SELECT
           COALESCE(SUM(${valExpr}), 0) AS vol_24h,
-          COALESCE(SUM(CASE WHEN l.entry_type = 'NGN_DEPOSIT' THEN ${valExpr} ELSE 0 END), 0) AS dep_24h,
-          COALESCE(SUM(CASE WHEN l.entry_type IN ('NGN_WITHDRAW', 'EXTERNAL_CRYPTO') THEN ${valExpr} ELSE 0 END), 0) AS wdr_24h,
-          COALESCE(SUM(CASE WHEN l.entry_type IN ('BUY_CRYPTO', 'SELL_CRYPTO', 'GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE') THEN ${valExpr} ELSE 0 END), 0) AS trd_24h,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${depositTypes} THEN ${valExpr} ELSE 0 END), 0) AS dep_24h,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${withdrawTypes} THEN ${valExpr} ELSE 0 END), 0) AS wdr_24h,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${tradeTypes} OR ${typeExpr} IN ${otherActivityTypes} THEN ${valExpr} ELSE 0 END), 0) AS trd_24h,
           COUNT(*)::int AS cnt_24h
         FROM ledger_entries l
-        WHERE l.created_at >= NOW() - INTERVAL '24 hours'
+        WHERE COALESCE(l.created_at, NOW()) >= NOW() - INTERVAL '24 hours'
       ),
       gc_24h AS (
         SELECT
-          COALESCE(SUM(estimated_payout_ngn), 0) AS gc_vol_24h,
+          COALESCE(SUM(COALESCE(estimated_payout_ngn, face_value * COALESCE(rate_ngn, 1), 0)), 0) AS gc_vol_24h,
           COUNT(*)::int AS gc_cnt_24h
         FROM gift_card_submissions
-        WHERE created_at >= NOW() - INTERVAL '24 hours'
+        WHERE COALESCE(created_at, NOW()) >= NOW() - INTERVAL '24 hours'
       )
       SELECT
         (l24.vol_24h + g24.gc_vol_24h) AS volume_24h_ngn,
@@ -1928,19 +1945,19 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
       WITH ledger_day AS (
         SELECT
           COALESCE(SUM(${valExpr}), 0) AS day_vol,
-          COALESCE(SUM(CASE WHEN l.entry_type = 'NGN_DEPOSIT' THEN ${valExpr} ELSE 0 END), 0) AS day_dep,
-          COALESCE(SUM(CASE WHEN l.entry_type IN ('NGN_WITHDRAW', 'EXTERNAL_CRYPTO') THEN ${valExpr} ELSE 0 END), 0) AS day_wdr,
-          COALESCE(SUM(CASE WHEN l.entry_type IN ('BUY_CRYPTO', 'SELL_CRYPTO', 'GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE') THEN ${valExpr} ELSE 0 END), 0) AS day_trd,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${depositTypes} THEN ${valExpr} ELSE 0 END), 0) AS day_dep,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${withdrawTypes} THEN ${valExpr} ELSE 0 END), 0) AS day_wdr,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${tradeTypes} OR ${typeExpr} IN ${otherActivityTypes} THEN ${valExpr} ELSE 0 END), 0) AS day_trd,
           COUNT(*)::int AS day_cnt
         FROM ledger_entries l
-        WHERE DATE(l.created_at AT TIME ZONE 'Africa/Lagos') = $1::date
+        WHERE DATE(COALESCE(l.created_at, NOW()) AT TIME ZONE 'Africa/Lagos') = $1::date
       ),
       gc_day AS (
         SELECT
-          COALESCE(SUM(estimated_payout_ngn), 0) AS gc_day_vol,
+          COALESCE(SUM(COALESCE(estimated_payout_ngn, face_value * COALESCE(rate_ngn, 1), 0)), 0) AS gc_day_vol,
           COUNT(*)::int AS gc_day_cnt
         FROM gift_card_submissions
-        WHERE DATE(created_at AT TIME ZONE 'Africa/Lagos') = $1::date
+        WHERE DATE(COALESCE(created_at, NOW()) AT TIME ZONE 'Africa/Lagos') = $1::date
       )
       SELECT
         (ld.day_vol + gd.gc_day_vol) AS date_total_ngn,
@@ -1965,22 +1982,22 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
           l.amount_text,
           ${valExpr} AS numeric_ngn,
           l.status,
-          l.created_at
+          COALESCE(l.created_at, NOW()) AS created_at
         FROM ledger_entries l
-        WHERE DATE(l.created_at AT TIME ZONE 'Africa/Lagos') = $1::date
+        WHERE DATE(COALESCE(l.created_at, NOW()) AT TIME ZONE 'Africa/Lagos') = $1::date
         UNION ALL
         SELECT
           g.id,
           g.reference,
           'GIFT_CARD'::varchar(40) AS entry_type,
-          ('Gift Card: ' || g.brand_name)::varchar(120) AS title,
-          (g.card_type || ' · ' || g.currency || ' ' || g.face_value)::varchar(200) AS subtitle,
-          ('₦' || TO_CHAR(g.estimated_payout_ngn, 'FM999,999,990.00'))::varchar(64) AS amount_text,
-          g.estimated_payout_ngn AS numeric_ngn,
-          g.status::varchar(24) AS status,
-          g.created_at::timestamp AS created_at
+          ('Gift Card: ' || COALESCE(g.brand_name, g.brand, 'Card'))::varchar(120) AS title,
+          (COALESCE(g.card_type, 'E-CODE') || ' · ' || COALESCE(g.currency, 'USD') || ' ' || COALESCE(g.face_value, 0))::varchar(200) AS subtitle,
+          ('₦' || TO_CHAR(COALESCE(g.estimated_payout_ngn, g.face_value * COALESCE(g.rate_ngn, 1), 0), 'FM999,999,990.00'))::varchar(64) AS amount_text,
+          COALESCE(g.estimated_payout_ngn, g.face_value * COALESCE(g.rate_ngn, 1), 0) AS numeric_ngn,
+          COALESCE(g.status, 'PENDING')::varchar(24) AS status,
+          COALESCE(g.created_at, NOW())::timestamp AS created_at
         FROM gift_card_submissions g
-        WHERE DATE(g.created_at AT TIME ZONE 'Africa/Lagos') = $1::date
+        WHERE DATE(COALESCE(g.created_at, NOW()) AT TIME ZONE 'Africa/Lagos') = $1::date
       ) combined
       ORDER BY created_at DESC, id DESC
       LIMIT 100
@@ -1998,7 +2015,7 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
     });
   } catch (err) {
     console.error('/api/admin/analytics error:', err);
-    return res.status(500).json({ ok: false, error: 'Failed to load volume analytics.' });
+    return res.status(500).json({ ok: false, error: `Failed to load volume analytics: ${err.message}` });
   }
 });
 
@@ -2024,18 +2041,23 @@ app.get('/api/admin/users/:id/inspect', authRequired, requireSalesAdmin, async (
     const wallets = await getUserWallets(client, userId);
 
     const valExpr = ledgerNgnValueSql('l');
+    const typeExpr = `UPPER(TRIM(COALESCE(l.entry_type, '')))`;
+    const tradeTypes = `('BUY_CRYPTO', 'SELL_CRYPTO', 'CRYPTO_BUY', 'CRYPTO_SELL', 'TRADE')`;
+    const otherActivityTypes = `('GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE', 'EXTERNAL_CRYPTO')`;
+    const depositTypes = `('NGN_DEPOSIT', 'DEPOSIT')`;
+
     const { rows: statsRows } = await client.query(
       `
       WITH u_ledger AS (
         SELECT
-          COALESCE(SUM(CASE WHEN l.entry_type IN ('BUY_CRYPTO', 'SELL_CRYPTO', 'GAMING_TOPUP', 'BILL_PAYMENT', 'P2P_SEND', 'P2P_RECEIVE', 'EXTERNAL_CRYPTO') THEN ${valExpr} ELSE 0 END), 0) AS ledger_trade_vol_ngn,
-          COUNT(*) FILTER (WHERE l.entry_type = 'NGN_DEPOSIT')::int AS deposit_count,
-          COALESCE(SUM(CASE WHEN l.entry_type = 'NGN_DEPOSIT' THEN ${valExpr} ELSE 0 END), 0) AS total_deposited_ngn
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${tradeTypes} OR ${typeExpr} IN ${otherActivityTypes} THEN ${valExpr} ELSE 0 END), 0) AS ledger_trade_vol_ngn,
+          COUNT(*) FILTER (WHERE ${typeExpr} IN ${depositTypes})::int AS deposit_count,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${depositTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_deposited_ngn
         FROM ledger_entries l
         WHERE l.user_id = $1
       ),
       u_gc AS (
-        SELECT COALESCE(SUM(estimated_payout_ngn), 0) AS gc_vol_ngn
+        SELECT COALESCE(SUM(COALESCE(estimated_payout_ngn, face_value * COALESCE(rate_ngn, 1), 0)), 0) AS gc_vol_ngn
         FROM gift_card_submissions
         WHERE user_id = $1
       )
