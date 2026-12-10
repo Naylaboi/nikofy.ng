@@ -92,6 +92,93 @@
         </div>
       </section>
 
+      <!-- Overall + Live (24h) Volume & Date Tracking -->
+      <section class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold">Volume &amp; Flow Tracker</h2>
+            <p class="text-xs text-slate-400">Read-only money flow totals — live (24h) breakdown and exact date lookup.</p>
+          </div>
+          <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400">Live Ledger View</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-2xl p-4 space-y-1">
+            <div class="text-xs text-slate-400">Overall Volume Moved</div>
+            <div id="vol-overall-total" class="text-2xl font-extrabold text-emerald-400">₦0.00</div>
+            <div id="vol-overall-sub" class="text-xs text-slate-400">0 recorded entries</div>
+          </div>
+
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-2xl p-4 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-200">Live Volume (24h)</span>
+              <span id="vol-24h-total" class="text-sm font-extrabold text-sky-400">₦0.00</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-xs pt-1">
+              <div class="bg-nikofy-darkCard rounded-xl p-2">
+                <div class="text-[11px] text-slate-400">Deposits</div>
+                <div id="vol-24h-deposits" class="font-bold text-emerald-400 mt-0.5">₦0.00</div>
+              </div>
+              <div class="bg-nikofy-darkCard rounded-xl p-2">
+                <div class="text-[11px] text-slate-400">Withdrawals</div>
+                <div id="vol-24h-withdrawals" class="font-bold text-rose-400 mt-0.5">₦0.00</div>
+              </div>
+              <div class="bg-nikofy-darkCard rounded-xl p-2">
+                <div class="text-[11px] text-slate-400">Trades &amp; Activity</div>
+                <div id="vol-24h-trades" class="font-bold text-amber-300 mt-0.5">₦0.00</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold">Date Tracking Record</h3>
+              <p class="text-xs text-slate-400">Select a date to view all money moved and records for that day.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input
+                id="admin-track-date"
+                type="date"
+                onchange="loadAdminAnalytics()"
+                class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-xl px-3 py-1.5 text-xs text-white"
+              />
+              <button
+                type="button"
+                onclick="loadAdminAnalytics()"
+                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-nikofy-green hover:bg-nikofy-greenLight"
+              >
+                Lookup
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+              <div class="text-slate-400">Day Total</div>
+              <div id="date-stat-total" class="font-extrabold mt-0.5">₦0.00</div>
+            </div>
+            <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+              <div class="text-slate-400">Deposits</div>
+              <div id="date-stat-deposits" class="font-extrabold text-emerald-400 mt-0.5">₦0.00</div>
+            </div>
+            <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+              <div class="text-slate-400">Withdrawals</div>
+              <div id="date-stat-withdrawals" class="font-extrabold text-rose-400 mt-0.5">₦0.00</div>
+            </div>
+            <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+              <div class="text-slate-400">Records</div>
+              <div id="date-stat-count" class="font-extrabold mt-0.5">0</div>
+            </div>
+          </div>
+
+          <div id="admin-date-records" class="divide-y divide-nikofy-darkBorder text-xs max-h-64 overflow-y-auto">
+            <p class="py-3 text-slate-400">Pick a date to load records.</p>
+          </div>
+        </div>
+      </section>
+
       <section class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -125,6 +212,13 @@
         '"': '&quot;',
         "'": '&#39;'
       }[m]));
+    }
+
+    function fmtNgnAdmin(val) {
+      return '₦' + Number(val || 0).toLocaleString('en-NG', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
     }
 
     function getSavedToken() {
@@ -279,6 +373,61 @@
       }).join('');
     }
 
+    async function loadAdminAnalytics() {
+      const dateInput = document.getElementById('admin-track-date');
+      if (dateInput && !dateInput.value) {
+        dateInput.value = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+      }
+      const dateVal = encodeURIComponent(dateInput?.value || '');
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/admin/analytics?date=${dateVal}`, {
+          method: 'GET',
+          headers: adminHeaders()
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.ok) return;
+
+        const ov = data.overall || {};
+        const r24 = data.rolling24h || {};
+        const ds = data.dateSummary || {};
+
+        document.getElementById('vol-overall-total').textContent = fmtNgnAdmin(ov.total_volume_ngn);
+        document.getElementById('vol-overall-sub').textContent = `${Number(ov.total_tx_count || 0)} total ledger records`;
+
+        document.getElementById('vol-24h-total').textContent = fmtNgnAdmin(r24.volume_24h_ngn);
+        document.getElementById('vol-24h-deposits').textContent = fmtNgnAdmin(r24.deposits_24h_ngn);
+        document.getElementById('vol-24h-withdrawals').textContent = fmtNgnAdmin(r24.withdrawals_24h_ngn);
+        document.getElementById('vol-24h-trades').textContent = fmtNgnAdmin(r24.trades_24h_ngn);
+
+        document.getElementById('date-stat-total').textContent = fmtNgnAdmin(ds.date_total_ngn);
+        document.getElementById('date-stat-deposits').textContent = fmtNgnAdmin(ds.date_deposits_ngn);
+        document.getElementById('date-stat-withdrawals').textContent = fmtNgnAdmin(ds.date_withdrawals_ngn);
+        document.getElementById('date-stat-count').textContent = String(Number(ds.date_tx_count || 0));
+
+        const listEl = document.getElementById('admin-date-records');
+        const records = Array.isArray(data.dateRecords) ? data.dateRecords : [];
+        if (!records.length) {
+          listEl.innerHTML = `<p class="py-3 text-slate-400">No ledger records found for ${escapeHtml(data.selectedDate || '')}.</p>`;
+          return;
+        }
+
+        listEl.innerHTML = records.map((r) => `
+          <div class="py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold">${escapeHtml(r.title || r.entry_type || 'Record')}</div>
+              <div class="text-[11px] text-slate-400">${escapeHtml(r.reference || '')} · ${escapeHtml(r.subtitle || '')}</div>
+            </div>
+            <div class="text-right">
+              <div class="font-extrabold">${escapeHtml(r.amount_text || fmtNgnAdmin(r.numeric_ngn))}</div>
+              <div class="text-[11px] text-slate-400">${escapeHtml(r.status || 'COMPLETED')}</div>
+            </div>
+          </div>
+        `).join('');
+      } catch (_) {}
+    }
+
     async function toggleUserFreeze(userId, nextFrozen) {
       try {
         const res = await fetch(`${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}/freeze`, {
@@ -346,6 +495,7 @@
         document.getElementById('stat-kyc').textContent = String(data.stats?.pendingKyc ?? 0);
 
         renderAdminUsers();
+        await loadAdminAnalytics();
       } catch (err) {
         showBlocked(`Failed to reach Render backend: ${err.message || err}`);
       }
