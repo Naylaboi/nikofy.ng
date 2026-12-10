@@ -47,7 +47,7 @@
         <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">Read &amp; Freeze Only</span>
       </div>
       <p class="text-xs text-slate-400 leading-relaxed">
-        Enter the department password to unlock account support and freeze controls. User wallet balances and funds cannot be accessed or edited here.
+        Enter the department password to unlock account support and freeze controls. User wallet balances cannot be edited here.
       </p>
       <form onsubmit="unlockAdminWithPassword(event)" class="flex gap-2">
         <input
@@ -88,7 +88,7 @@
         </div>
         <div class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4">
           <div class="text-xs text-slate-400">Funds Protection</div>
-          <div id="stat-api" class="text-xs font-bold text-emerald-400 mt-2">Locked (No Balance Access)</div>
+          <div id="stat-api" class="text-xs font-bold text-emerald-400 mt-2">Read-Only (No Fund Edits)</div>
         </div>
       </section>
 
@@ -97,9 +97,9 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-extrabold">Volume &amp; Flow Tracker</h2>
-            <p class="text-xs text-slate-400">Read-only money flow totals — live (24h) breakdown and exact date lookup.</p>
+            <p class="text-xs text-slate-400">Includes crypto trades + gift cards — overall, live (24h), and exact date records.</p>
           </div>
-          <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400">Live Ledger View</span>
+          <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400">Crypto + Gift Cards Included</span>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -124,7 +124,7 @@
                 <div id="vol-24h-withdrawals" class="font-bold text-rose-400 mt-0.5">₦0.00</div>
               </div>
               <div class="bg-nikofy-darkCard rounded-xl p-2">
-                <div class="text-[11px] text-slate-400">Trades &amp; Activity</div>
+                <div class="text-[11px] text-slate-400">Trading &amp; Cards</div>
                 <div id="vol-24h-trades" class="font-bold text-amber-300 mt-0.5">₦0.00</div>
               </div>
             </div>
@@ -135,7 +135,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-extrabold">Date Tracking Record</h3>
-              <p class="text-xs text-slate-400">Select a date to view all money moved and records for that day.</p>
+              <p class="text-xs text-slate-400">Pick or type a date to inspect all money moved and records for that day.</p>
             </div>
             <div class="flex items-center gap-2">
               <input
@@ -179,11 +179,45 @@
         </div>
       </section>
 
+      <!-- Selected User Inspector (Read-Only) -->
+      <section id="admin-user-inspector" class="hidden bg-nikofy-darkCard border border-emerald-500/40 rounded-2xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="insp-title" class="text-base font-extrabold">User Account Details</h2>
+            <p id="insp-subtitle" class="text-xs text-slate-400">Read-only summary — balances cannot be edited.</p>
+          </div>
+          <button type="button" onclick="closeUserInspector()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700">
+            Close
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl p-3">
+            <div class="text-slate-400">Overall Trading Volume</div>
+            <div id="insp-trading-vol" class="text-lg font-extrabold text-emerald-400 mt-0.5">₦0.00</div>
+          </div>
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl p-3">
+            <div class="text-slate-400">Number of Deposits</div>
+            <div id="insp-deposit-count" class="text-lg font-extrabold text-sky-400 mt-0.5">0</div>
+          </div>
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl p-3">
+            <div class="text-slate-400">Total Deposited</div>
+            <div id="insp-deposited-ngn" class="text-lg font-extrabold mt-0.5">₦0.00</div>
+          </div>
+        </div>
+
+        <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl p-3 space-y-2">
+          <div class="text-xs font-bold text-slate-300">Current Balances (Read-Only)</div>
+          <div id="insp-wallets" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+        </div>
+      </section>
+
+      <!-- User Accounts & Freeze Control -->
       <section class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-extrabold">User Accounts &amp; Freeze Control</h2>
-            <p class="text-xs text-slate-400">Support view only — wallet balances are hidden and uneditable.</p>
+            <p class="text-xs text-slate-400">Tap any user to inspect read-only balance, trading volume &amp; deposits.</p>
           </div>
           <input
             id="admin-user-search"
@@ -203,6 +237,7 @@
     const ADMIN_SESSION_KEY = 'nikofy_sales_admin_token';
     const API_BASE_URL = 'https://nikofy-ng-1.onrender.com';
     let adminUsersCache = [];
+    let selectedUserId = null;
 
     function escapeHtml(str) {
       return String(str || '').replace(/[&<>"']/g, (m) => ({
@@ -287,9 +322,16 @@
     function lockAdminConsole() {
       setAdminToken('');
       adminUsersCache = [];
+      selectedUserId = null;
+      document.getElementById('admin-user-inspector').classList.add('hidden');
       document.getElementById('admin-blocked').classList.add('hidden');
       document.getElementById('admin-status').textContent = 'Console locked — enter Sales password';
       showGate();
+    }
+
+    function closeUserInspector() {
+      selectedUserId = null;
+      document.getElementById('admin-user-inspector').classList.add('hidden');
     }
 
     async function unlockAdminWithPassword(e) {
@@ -334,6 +376,54 @@
       }
     }
 
+    async function inspectUserAccount(userId) {
+      selectedUserId = Number(userId);
+      const panel = document.getElementById('admin-user-inspector');
+      panel.classList.remove('hidden');
+      document.getElementById('insp-title').textContent = 'Loading User Account...';
+      document.getElementById('insp-subtitle').textContent = 'Fetching read-only balance, trading volume & deposit stats...';
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/admin/users/${encodeURIComponent(userId)}/inspect`, {
+          method: 'GET',
+          headers: adminHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          document.getElementById('insp-title').textContent = 'Could Not Load User';
+          document.getElementById('insp-subtitle').textContent = data.error || `HTTP ${res.status}`;
+          return;
+        }
+
+        const u = data.user || {};
+        const m = data.metrics || {};
+        const wallets = Array.isArray(data.wallets) ? data.wallets : [];
+
+        document.getElementById('insp-title').textContent = `${u.username || u.email || 'User'} (${u.email || ''})`;
+        document.getElementById('insp-subtitle').textContent = `Status: ${u.frozen ? 'FROZEN' : 'ACTIVE'} · ${u.kycTier || 'TIER_1'} (${u.kycStatus || 'Unverified'})`;
+
+        document.getElementById('insp-trading-vol').textContent = fmtNgnAdmin(m.tradingVolumeNgn);
+        document.getElementById('insp-deposit-count').textContent = String(Number(m.depositCount || 0));
+        document.getElementById('insp-deposited-ngn').textContent = fmtNgnAdmin(m.totalDepositedNgn);
+
+        document.getElementById('insp-wallets').innerHTML = wallets.map((w) => {
+          const isNgn = w.asset === 'NGN';
+          const amtText = isNgn
+            ? fmtNgnAdmin(w.balance)
+            : `${Number(w.balance || 0)} ${escapeHtml(w.asset)}`;
+          return `
+            <div class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-lg p-2.5">
+              <div class="text-[11px] text-slate-400">${escapeHtml(w.asset)} Balance</div>
+              <div class="font-extrabold mt-0.5">${escapeHtml(amtText)}</div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        document.getElementById('insp-title').textContent = 'Network Error';
+        document.getElementById('insp-subtitle').textContent = err.message || 'Could not load user details.';
+      }
+    }
+
     function renderAdminUsers() {
       const q = (document.getElementById('admin-user-search').value || '').trim().toLowerCase();
       const box = document.getElementById('admin-users-list');
@@ -350,20 +440,27 @@
       box.innerHTML = filtered.map((u) => {
         const isFrozen = Boolean(u.frozen || u.accountStatus === 'FROZEN');
         const safeId = escapeHtml(u.id);
+        const isSelected = Number(selectedUserId) === Number(u.id);
         return `
-          <div class="py-3 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div class="font-bold">
+          <div class="py-3 flex flex-wrap items-center justify-between gap-3 ${isSelected ? 'bg-emerald-950/25 px-2 rounded-xl' : ''}">
+            <div
+              role="button"
+              tabindex="0"
+              onclick="inspectUserAccount('${safeId}')"
+              onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();inspectUserAccount('${safeId}');}"
+              class="flex-1 min-w-[200px] cursor-pointer"
+            >
+              <div class="font-bold hover:text-emerald-400 transition">
                 ${escapeHtml(u.username || u.email || 'User')}
                 <span class="text-xs text-slate-400">(${escapeHtml(u.kycTier || 'TIER_1')} · ${escapeHtml(u.kycStatus || 'Unverified')})</span>
               </div>
               <div class="text-xs text-slate-400">
-                ${escapeHtml(u.email || '')} ${u.phone ? '· ' + escapeHtml(u.phone) : ''}
+                ${escapeHtml(u.email || '')} ${u.phone ? '· ' + escapeHtml(u.phone) : ''} · <span class="text-emerald-400">Tap to inspect</span>
               </div>
             </div>
             <button
               type="button"
-              onclick="toggleUserFreeze('${safeId}', ${!isFrozen})"
+              onclick="event.stopPropagation(); toggleUserFreeze('${safeId}', ${!isFrozen})"
               class="px-3 py-1.5 rounded-xl text-xs font-bold ${isFrozen ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'}"
             >
               ${isFrozen ? 'Unfreeze Account' : 'Freeze Account'}
@@ -394,7 +491,7 @@
         const ds = data.dateSummary || {};
 
         document.getElementById('vol-overall-total').textContent = fmtNgnAdmin(ov.total_volume_ngn);
-        document.getElementById('vol-overall-sub').textContent = `${Number(ov.total_tx_count || 0)} total ledger records`;
+        document.getElementById('vol-overall-sub').textContent = `${Number(ov.total_tx_count || 0)} total records (incl. crypto & gift cards)`;
 
         document.getElementById('vol-24h-total').textContent = fmtNgnAdmin(r24.volume_24h_ngn);
         document.getElementById('vol-24h-deposits').textContent = fmtNgnAdmin(r24.deposits_24h_ngn);
@@ -409,7 +506,7 @@
         const listEl = document.getElementById('admin-date-records');
         const records = Array.isArray(data.dateRecords) ? data.dateRecords : [];
         if (!records.length) {
-          listEl.innerHTML = `<p class="py-3 text-slate-400">No ledger records found for ${escapeHtml(data.selectedDate || '')}.</p>`;
+          listEl.innerHTML = `<p class="py-3 text-slate-400">No ledger or gift card records found for ${escapeHtml(data.selectedDate || '')}.</p>`;
           return;
         }
 
@@ -445,6 +542,9 @@
           return;
         }
         await loadAdminDashboard();
+        if (Number(selectedUserId) === Number(userId)) {
+          await inspectUserAccount(userId);
+        }
       } catch (err) {
         alert(`Network error: ${err.message || err}`);
       }
