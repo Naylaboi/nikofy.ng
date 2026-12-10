@@ -177,6 +177,24 @@ async function initDatabase() {
     ALTER TABLE ledger_entries ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'COMPLETED';
     ALTER TABLE ledger_entries ADD COLUMN IF NOT EXISTS meta_json JSONB;
 
+    CREATE TABLE IF NOT EXISTS notifications (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      category VARCHAR(24) NOT NULL,
+      title VARCHAR(140) NOT NULL,
+      message TEXT NOT NULL,
+      reference VARCHAR(64),
+      meta_json JSONB,
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS notifications_user_created_idx
+      ON notifications (user_id, created_at DESC, id DESC);
+
+    CREATE INDEX IF NOT EXISTS notifications_user_unread_idx
+      ON notifications (user_id, is_read);
+
     CREATE TABLE IF NOT EXISTS gift_card_submissions (
       id SERIAL PRIMARY KEY,
       reference VARCHAR(64) UNIQUE NOT NULL,
@@ -302,7 +320,7 @@ function verifyTotpToken(secretBase32, token, window = 1) {
 }
 
 // ============================================================================
-// SHARED WALLET, KYC & SECURITY HELPERS
+// SHARED WALLET, KYC, NOTIFICATION & SECURITY HELPERS
 // ============================================================================
 function makeRef(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
@@ -315,8 +333,47 @@ function formatNgn(amount) {
   });
 }
 
+function formatActionTime(dateObj = new Date()) {
+  return dateObj.toLocaleString('en-NG', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+}
+
 function getAssetScale(asset) {
   return ['BTC', 'ETH', 'BNB', 'SOL'].includes(String(asset || '').toUpperCase()) ? 1e6 : 1e2;
+}
+
+/**
+ * Creates an in-app notification at the exact time the event succeeds.
+ * Intentionally does NOT send emails.
+ */
+async function createNotification(
+  dbOrClient,
+  { userId, category, title, message, reference = null, meta = null, occurredAt = new Date() }
+) {
+  const timestamp = occurredAt instanceof Date ? occurredAt : new Date(occurredAt);
+  const { rows } = await dbOrClient.query(
+    `INSERT INTO notifications (user_id, category, title, message, reference, meta_json, is_read, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
+     RETURNING id, user_id, category, title, message, reference, meta_json, is_read, created_at`,
+    [
+      userId,
+      String(category || 'GENERAL').toUpperCase(),
+      String(title || '').slice(0, 140),
+      String(message || ''),
+      reference || null,
+      meta ? JSON.stringify(meta) : null,
+      timestamp,
+    ]
+  );
+  return rows[0];
 }
 
 async function ensureDefaultWallets(client, userId) {
@@ -471,6 +528,81 @@ async function requireKycTier2(client, userId) {
   }
   return { ok: true };
 }
+
+// ============================================================================
+// IN-APP NOTIFICATIONS ENDPOINTS
+// ============================================================================
+app.get('/api/notifications', authRequired, async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query?.limit || 50), 1), 200);
+  const unreadOnly = String(req.query?.unreadOnly || '').toLowerCase() === 'true';
+
+  try {
+    const whereClause = unreadOnly ? 'WHERE user_id = $1 AND is_read = FALSE' : 'WHERE user_id = $1';
+    const { rows } = await pool.query(
+      `SELECT id, category, title, message, reference, meta_json, is_read, created_at
+       FROM notifications
+       ${whereClause}
+       ORDER BY created_at DESC, id DESC
+       LIMIT $2`,
+      [req.userId, limit]
+    );
+
+    const { rows: countRows } = await pool.query(
+      `SELECT COUNT(*)::int AS unread_count
+       FROM notifications
+       WHERE user_id = $1 AND is_read = FALSE`,
+      [req.userId]
+    );
+
+    return res.json({
+      ok: true,
+      notifications: rows,
+      unreadCount: Number(countRows[0]?.unread_count || 0),
+    });
+  } catch (err) {
+    console.error('/api/notifications error:', err);
+    return res.status(500).json({ ok: false, error: 'Failed to load notifications.' });
+  }
+});
+
+app.patch('/api/notifications/:id/read', authRequired, async (req, res) => {
+  const notifId = Number(req.params.id);
+  if (!Number.isInteger(notifId) || notifId <= 0) {
+    return res.status(400).json({ ok: false, error: 'Valid notification ID required.' });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `UPDATE notifications
+       SET is_read = TRUE
+       WHERE id = $1 AND user_id = $2
+       RETURNING id, category, title, message, reference, meta_json, is_read, created_at`,
+      [notifId, req.userId]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ ok: false, error: 'Notification not found.' });
+    }
+    return res.json({ ok: true, notification: rows[0] });
+  } catch (err) {
+    console.error('/api/notifications/:id/read error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not mark notification as read.' });
+  }
+});
+
+app.patch('/api/notifications/read-all', authRequired, async (req, res) => {
+  try {
+    const { rowCount } = await pool.query(
+      `UPDATE notifications
+       SET is_read = TRUE
+       WHERE user_id = $1 AND is_read = FALSE`,
+      [req.userId]
+    );
+    return res.json({ ok: true, updatedCount: rowCount || 0 });
+  } catch (err) {
+    console.error('/api/notifications/read-all error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not mark notifications as read.' });
+  }
+});
 
 // ============================================================================
 // HEALTH, SESSION & LEDGER
@@ -737,6 +869,34 @@ async function handleVerifyOtp(req, res) {
     await ensureDefaultWallets(client, user.id);
     const kycState = await applyAutoFreezeRules(client, user.id);
     const wallets = await getUserWallets(client, user.id);
+
+    // Record in-app login notification at the exact time login succeeds (no email)
+    const loginTime = new Date();
+    const { rows: recentLogin } = await client.query(
+      `SELECT id FROM notifications
+       WHERE user_id = $1
+         AND category = 'LOGIN'
+         AND created_at >= ($2::timestamptz - INTERVAL '10 seconds')
+       LIMIT 1`,
+      [user.id, loginTime.toISOString()]
+    );
+    let notification = null;
+    if (!recentLogin.length) {
+      notification = await createNotification(client, {
+        userId: user.id,
+        category: 'LOGIN',
+        title: 'Successful Account Login',
+        message: `You signed in to Nikofy.ng as @${user.username} on ${formatActionTime(loginTime)}.`,
+        meta: {
+          username: user.username,
+          email: user.email,
+          purpose,
+          loggedInAt: loginTime.toISOString(),
+        },
+        occurredAt: loginTime,
+      });
+    }
+
     await client.query('COMMIT');
 
     const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
@@ -754,6 +914,7 @@ async function handleVerifyOtp(req, res) {
         totpEnabled: Boolean(user.totp_enabled),
       },
       wallets,
+      notification,
     });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -1166,19 +1327,37 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
 
     const creditNgn = amountNgn > 0 ? amountNgn : 0;
     const creditMinor = Math.round(creditNgn * 100);
+    let notification = null;
+
     if (creditMinor > 0) {
+      const completedAt = new Date();
       await setWalletBalanceMinor(client, req.userId, 'NGN', creditMinor);
       await client.query(
-        `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn)
-         VALUES ($1, $2, 'NGN_DEPOSIT', 'NGN Wallet Deposit (Paystack)', $3, $4, $5)`,
-        [req.userId, reference, `Ref ${reference}`, `+${formatNgn(creditNgn)}`, creditNgn]
+        `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
+         VALUES ($1, $2, 'NGN_DEPOSIT', 'NGN Wallet Deposit (Paystack)', $3, $4, $5, $6)`,
+        [req.userId, reference, `Ref ${reference}`, `+${formatNgn(creditNgn)}`, creditNgn, completedAt]
       );
+
+      notification = await createNotification(client, {
+        userId: req.userId,
+        category: 'DEPOSIT',
+        title: 'NGN Deposit Successful',
+        message: `${formatNgn(creditNgn)} was credited to your NGN wallet on ${formatActionTime(completedAt)} (Ref: ${reference}).`,
+        reference,
+        meta: {
+          amountNgn: creditNgn,
+          asset: 'NGN',
+          provider: 'PAYSTACK',
+          completedAt: completedAt.toISOString(),
+        },
+        occurredAt: completedAt,
+      });
     }
 
     await applyAutoFreezeRules(client, req.userId);
     const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference, creditedNgn: creditNgn, wallets });
+    return res.json({ ok: true, reference, creditedNgn: creditNgn, wallets, notification });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: `Deposit verification error: ${err.message}` });
@@ -1240,6 +1419,12 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Invalid 4-digit passcode.' });
     }
 
+    const { rows: senderRows } = await client.query(
+      `SELECT id, username, email FROM users WHERE id = $1`,
+      [req.userId]
+    );
+    const sender = senderRows[0];
+
     const { rows: recRows } = await client.query(
       `SELECT id, username, email FROM users
        WHERE LOWER(username) = $1 OR LOWER(email) = $1
@@ -1277,14 +1462,16 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
 
     await setWalletBalanceMinor(client, recipient.id, asset, minor);
 
+    const completedAt = new Date();
+    const formattedTime = formatActionTime(completedAt);
     const outRef = makeRef('P2POUT');
     const inRef = makeRef('P2PIN');
     const amtLabel = asset === 'NGN' ? formatNgn(amount) : `${amount} ${asset}`;
     const ngnImpact = asset === 'NGN' ? amount : 0;
 
     await client.query(
-      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn)
-       VALUES ($1, $2, 'P2P_SEND', $3, $4, $5, $6)`,
+      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
+       VALUES ($1, $2, 'P2P_SEND', $3, $4, $5, $6, $7)`,
       [
         req.userId,
         outRef,
@@ -1292,18 +1479,60 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
         recipient.email,
         `-${amtLabel}`,
         -ngnImpact,
+        completedAt,
       ]
     );
     await client.query(
-      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn)
-       VALUES ($1, $2, 'P2P_RECEIVE', 'P2P Received', $3, $4, $5)`,
-      [recipient.id, inRef, `From user #${req.userId}`, `+${amtLabel}`, ngnImpact]
+      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
+       VALUES ($1, $2, 'P2P_RECEIVE', 'P2P Received', $3, $4, $5, $6)`,
+      [
+        recipient.id,
+        inRef,
+        `From @${sender?.username || `user #${req.userId}`}`,
+        `+${amtLabel}`,
+        ngnImpact,
+        completedAt,
+      ]
     );
+
+    const notification = await createNotification(client, {
+      userId: req.userId,
+      category: 'TRANSFER',
+      title: 'P2P Transfer Sent',
+      message: `You sent ${amtLabel} to @${recipient.username} on ${formattedTime} (Ref: ${outRef}).`,
+      reference: outRef,
+      meta: {
+        direction: 'OUT',
+        asset,
+        amount,
+        recipientId: recipient.id,
+        recipientUsername: recipient.username,
+        completedAt: completedAt.toISOString(),
+      },
+      occurredAt: completedAt,
+    });
+
+    await createNotification(client, {
+      userId: recipient.id,
+      category: 'TRANSFER',
+      title: 'P2P Transfer Received',
+      message: `You received ${amtLabel} from @${sender?.username || `user #${req.userId}`} on ${formattedTime} (Ref: ${inRef}).`,
+      reference: inRef,
+      meta: {
+        direction: 'IN',
+        asset,
+        amount,
+        senderId: req.userId,
+        senderUsername: sender?.username || null,
+        completedAt: completedAt.toISOString(),
+      },
+      occurredAt: completedAt,
+    });
 
     await applyAutoFreezeRules(client, recipient.id);
     const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference: outRef, recipient: recipient.username, wallets });
+    return res.json({ ok: true, reference: outRef, recipient: recipient.username, wallets, notification });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('P2P transfer error:', err);
@@ -1405,11 +1634,14 @@ async function handleNgnWithdrawal(req, res) {
       return res.status(400).json({ ok: false, error: 'Insufficient NGN balance.' });
     }
 
+    const completedAt = new Date();
     const ref = makeRef('WDR');
     const totalNgn = totalMinor / 100;
+    const destLabel = `${accountName || accountNumber} (${bankName || bankCode || 'Bank'})`;
+
     await client.query(
-      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn)
-       VALUES ($1, $2, 'NGN_WITHDRAW', $3, $4, $5, $6)`,
+      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
+       VALUES ($1, $2, 'NGN_WITHDRAW', $3, $4, $5, $6, $7)`,
       [
         req.userId,
         ref,
@@ -1417,12 +1649,31 @@ async function handleNgnWithdrawal(req, res) {
         `${bankName || bankCode} • ${accountNumber}`,
         `-${formatNgn(totalNgn)}`,
         -totalNgn,
+        completedAt,
       ]
     );
 
+    const notification = await createNotification(client, {
+      userId: req.userId,
+      category: 'WITHDRAWAL',
+      title: 'NGN Withdrawal Successful',
+      message: `${formatNgn(totalNgn)} withdrawn to ${destLabel} • ${accountNumber} on ${formatActionTime(completedAt)} (Ref: ${ref}).`,
+      reference: ref,
+      meta: {
+        channel: 'BANK',
+        bankCode,
+        bankName,
+        accountNumber,
+        accountName,
+        totalNgn,
+        completedAt: completedAt.toISOString(),
+      },
+      occurredAt: completedAt,
+    });
+
     const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference: ref, wallets });
+    return res.json({ ok: true, reference: ref, wallets, notification });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: `Bank withdrawal failed: ${err.message}` });
@@ -1500,23 +1751,44 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
       return res.status(400).json({ ok: false, error: `Insufficient ${chargedAsset} balance.` });
     }
 
+    const completedAt = new Date();
     const ref = makeRef('EXT');
     const amtUsd = totalMinor / 100;
+    const netLabel = network || 'TRC20';
+
     await client.query(
-      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn)
-       VALUES ($1, $2, 'EXTERNAL_CRYPTO', $3, $4, $5, 0)`,
+      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
+       VALUES ($1, $2, 'EXTERNAL_CRYPTO', $3, $4, $5, 0, $6)`,
       [
         req.userId,
         ref,
-        `External ${sym} Send (${network || 'TRC20'})`,
+        `External ${sym} Send (${netLabel})`,
         `To ${destinationAddress}`,
         `-$${amtUsd.toFixed(2)}`,
+        completedAt,
       ]
     );
 
+    const notification = await createNotification(client, {
+      userId: req.userId,
+      category: 'WITHDRAWAL',
+      title: 'Crypto Withdrawal Sent',
+      message: `$${amtUsd.toFixed(2)} (${chargedAsset} • ${netLabel}) sent to ${destinationAddress} on ${formatActionTime(completedAt)} (Ref: ${ref}).`,
+      reference: ref,
+      meta: {
+        channel: 'EXTERNAL_CRYPTO',
+        asset: chargedAsset,
+        network: netLabel,
+        destinationAddress,
+        amountUsd: amtUsd,
+        completedAt: completedAt.toISOString(),
+      },
+      occurredAt: completedAt,
+    });
+
     const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference: ref, wallets });
+    return res.json({ ok: true, reference: ref, wallets, notification });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: `External crypto withdrawal failed: ${err.message}` });
