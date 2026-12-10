@@ -5341,6 +5341,36 @@ function stopP2pQrCamera() {
         }
       });
     })();
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
+let idleLogoutTimer = null;
+
+function forceIdleLogout() {
+  if (!appState?.authenticated && !appState?.authToken) return;
+
+  appState.authenticated = false;
+  appState.authToken = '';
+  if (typeof saveState === 'function') saveState();
+
+  document.getElementById('app-shell')?.classList.add('hidden');
+  document.getElementById('auth-screen')?.classList.remove('hidden');
+
+  if (typeof showToast === 'function') {
+    showToast('Session expired after 30 minutes of inactivity. Please sign in again.', 'info');
+  }
+}
+
+function resetIdleLogoutTimer() {
+  clearTimeout(idleLogoutTimer);
+  if (appState?.authenticated || appState?.authToken) {
+    idleLogoutTimer = setTimeout(forceIdleLogout, IDLE_TIMEOUT_MS);
+  }
+}
+
+['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((evt) => {
+  window.addEventListener(evt, resetIdleLogoutTimer, { passive: true });
+});
+
+resetIdleLogoutTimer();
 
     applyTheme();
     refreshCaptcha('signin');
