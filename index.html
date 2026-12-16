@@ -55,12 +55,12 @@
     header.scrolled { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
 
     .brand-link { display: flex; align-items: center; text-decoration: none; }
-    .brand-link img { height: 42px; width: auto; object-fit: contain; display: block; }
+    .brand-link img { height: 42px; width: auto; object-fit: contain; }
 
-    .logo-dark { display: none; }
-    .logo-light { display: none; }
-    :root[data-theme="dark"] .logo-dark { display: block; }
-    :root[data-theme="light"] .logo-light { display: block; }
+    .brand-link .logo-dark,
+    .brand-link .logo-light { display: none; }
+    :root[data-theme="dark"] .brand-link .logo-dark { display: block; }
+    :root[data-theme="light"] .brand-link .logo-light { display: block; }
 
     .header-controls { display: flex; align-items: center; gap: 0.65rem; }
 
@@ -202,6 +202,36 @@
     }
     .btn-outline { background: var(--card); color: var(--text); border: 1px solid var(--border); }
 
+    /* App screenshots in phone frames */
+    .hero > .phones { animation-delay: 0.5s; }
+    .phones {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      margin-top: 3rem;
+      max-height: 440px;
+      overflow: hidden;
+      -webkit-mask-image: linear-gradient(#000 68%, transparent);
+      mask-image: linear-gradient(#000 68%, transparent);
+    }
+    .phone {
+      width: clamp(104px, 27vw, 230px);
+      aspect-ratio: 720 / 1500;
+      flex: none;
+      border: 5px solid #0b1220;
+      border-radius: 28px;
+      overflow: hidden;
+      background: #0b1220;
+      outline: 1px solid var(--border);
+      box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6);
+    }
+    .phone img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .phone.side { margin-top: 2.2rem; }
+    .phone.left { transform: rotate(-5deg); margin-right: -3%; }
+    .phone.right { transform: rotate(5deg); margin-left: -3%; }
+    .phone.center { position: relative; z-index: 2; width: clamp(120px, 32vw, 260px); animation: float 6s ease-in-out infinite; }
+    @keyframes float { 50% { transform: translateY(-10px); } }
+
     /* Scrolling service strip */
     .strip { overflow: hidden; border-block: 1px solid var(--border); background: var(--surface); padding: 0.85rem 0; margin-bottom: 1.5rem; }
     .strip-track { display: flex; gap: 0.75rem; width: max-content; animation: slide 32s linear infinite; }
@@ -311,6 +341,11 @@
         <div class="cta-row">
           <a href="app.html?mode=signup" class="btn btn-primary">Create an Account</a>
           <a href="app.html?mode=login" class="btn btn-outline">Sign In</a>
+        </div>
+        <div class="phones">
+          <div class="phone side left"><img src="assets/app-bills.jpg" alt="Nikofy app: buy data, airtime, power and cable TV" /></div>
+          <div class="phone center"><img src="assets/app-home.jpg" alt="Nikofy app: Naira, USDT and crypto wallet balances" /></div>
+          <div class="phone side right"><img src="assets/app-giftcards.jpg" alt="Nikofy app: sell gift cards for Naira" /></div>
         </div>
       </section>
     </div>
