@@ -2473,7 +2473,6 @@ app.patch('/api/admin/users/:id/freeze', authRequired, requireSalesAdmin, async 
 
 initDatabase()
   .then(() => {
-    require('./bot');
     app.listen(PORT, () => {
       console.log(`Nikofy.ng backend listening on port ${PORT}`);
     });
