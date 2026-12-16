@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nikofy — Fast, Secure, Smart Digital Services</title>
+  <meta name="theme-color" content="#064e3b" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Nikofy" />
   <style>
     :root[data-theme="dark"] {
       --bg: #080d16;
@@ -291,13 +297,30 @@
     .service-body h3 { font-size: 1.05rem; margin-bottom: 0.3rem; }
     .service-body p { color: var(--muted); font-size: 0.88rem; }
 
+    /* FAQ */
+    .faq { max-width: 760px; margin: 0 auto; padding: 1rem 6% 4.5rem; }
+    .faq details { border: 1px solid var(--border); background: var(--card); border-radius: 12px; margin-bottom: 0.75rem; transition: border-color 0.25s ease; }
+    .faq details[open] { border-color: var(--primary); }
+    .faq summary { cursor: pointer; list-style: none; padding: 1rem 1.2rem; font-weight: 600; display: flex; justify-content: space-between; gap: 1rem; align-items: center; }
+    .faq summary::-webkit-details-marker { display: none; }
+    .faq summary::after { content: "+"; font-size: 1.4rem; color: var(--primary); transition: transform 0.25s ease; flex: none; }
+    .faq details[open] summary::after { transform: rotate(45deg); }
+    .faq details p { padding: 0 1.2rem 1.1rem; color: var(--muted); font-size: 0.96rem; animation: pop 0.25s ease; }
+
+    /* Footer */
     footer {
-      text-align: center;
-      padding: 2rem 6%;
+      padding: 3rem 6% 1.5rem;
       border-top: 1px solid var(--border);
+      background: var(--surface);
       color: var(--muted);
-      font-size: 0.9rem;
+      font-size: 0.92rem;
     }
+    .footer-grid { max-width: 1120px; margin: 0 auto; display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+    .footer-grid h4 { color: var(--text); font-size: 0.95rem; margin-bottom: 0.7rem; }
+    .footer-grid a { display: block; color: var(--muted); text-decoration: none; padding: 0.2rem 0; }
+    .footer-grid a:hover { color: var(--primary); }
+    .footer-grid .about { max-width: 300px; }
+    .footer-bottom { max-width: 1120px; margin: 2rem auto 0; padding-top: 1.2rem; border-top: 1px solid var(--border); text-align: center; }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -356,7 +379,7 @@
       </div>
     </div>
 
-    <section class="section">
+    <section class="section" id="services">
       <h2 class="section-title">What You Can Do on Nikofy</h2>
       <p class="section-sub">Explore supported services before signing up or signing in.</p>
 
@@ -442,10 +465,67 @@
         </div>
       </div>
     </section>
+
+    <section class="faq" id="faq">
+      <h2 class="section-title">Frequently asked questions</h2>
+      <p class="section-sub">Quick answers before you sign up.</p>
+
+      <details>
+        <summary>What can I do on Nikofy?</summary>
+        <p>Buy data, airtime, electricity tokens and cable TV, top up Call of Duty Mobile, send money to other Nikofy users, trade crypto, and sell gift cards for Naira.</p>
+      </details>
+      <details>
+        <summary>How do I add money to my wallet?</summary>
+        <p>Use Deposit NGN in the app to fund your Naira wallet through Paystack.</p>
+      </details>
+      <details>
+        <summary>How do I send money to another user?</summary>
+        <p>Enter their @username or have them show you their QR code, choose Naira or a crypto asset, and enter the amount. The app shows any fee before you confirm.</p>
+      </details>
+      <details>
+        <summary>How do gift card trades work?</summary>
+        <p>Pick your card, upload a clear photo, and submit it. Your card is reviewed, and your Naira wallet is credited once it is redeemed.</p>
+      </details>
+      <details>
+        <summary>What are account tiers?</summary>
+        <p>Accounts are verified in tiers. For example, Tier 2 is verified with your NIN.</p>
+      </details>
+      <details>
+        <summary>How do I get help?</summary>
+        <p>Email <a href="mailto:support@nikofy.ng" style="color: var(--primary);">support@nikofy.ng</a> and include your @username so we can find your account quickly.</p>
+      </details>
+    </section>
   </main>
 
   <footer>
-    <p>Nikofy &copy; 2026 &mdash; Need help? <a href="mailto:support@nikofy.ng" style="color: var(--primary);">Contact Support</a></p>
+    <div class="footer-grid">
+      <div class="about">
+        <h4>Nikofy</h4>
+        <p>Gaming, TV, bills and crypto in one platform.</p>
+      </div>
+      <div>
+        <h4>Services</h4>
+        <a href="#services">Data &amp; airtime</a>
+        <a href="#services">Cable TV</a>
+        <a href="#services">Gaming top-ups</a>
+        <a href="#services">Crypto</a>
+      </div>
+      <div>
+        <h4>Company</h4>
+        <a href="#faq">FAQ</a>
+        <a href="terms.html">Terms of Service</a>
+        <a href="privacy.html">Privacy Policy</a>
+      </div>
+      <div>
+        <h4>Account</h4>
+        <a href="app.html?mode=signup">Sign Up</a>
+        <a href="app.html?mode=login">Sign In</a>
+        <a href="mailto:support@nikofy.ng">Contact Support</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>Nikofy &copy; 2026 &mdash; Need help? <a href="mailto:support@nikofy.ng" style="color: var(--primary);">Contact Support</a></p>
+    </div>
   </footer>
 
   <script>
@@ -475,6 +555,11 @@
         dropdownMenu.classList.remove('show');
       }
     });
+
+    // Lets Nikofy be installed from the home screen
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
 
     /* ---- Animations ---- */
     // Header shadow once you scroll
