@@ -88,8 +88,7 @@ async function initDatabase() {
     ALTER TABLE wallets ALTER COLUMN network DROP NOT NULL;
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
-    DO $$
-    BEGIN
+    DO \[ BEGIN
       IF EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_name = 'wallets' AND column_name = 'balance_minor' AND data_type <> 'bigint'
@@ -98,7 +97,7 @@ async function initDatabase() {
         ALTER COLUMN balance_minor TYPE BIGINT
         USING (
           CASE
-            WHEN balance_minor::text ~ '^-?[0-9]+$' THEN balance_minor::text::bigint
+            WHEN balance_minor::text \~ '^-?[0-9]+$' THEN balance_minor::text::bigint
             ELSE 0::bigint
           END
         );
@@ -112,12 +111,12 @@ async function initDatabase() {
         ALTER COLUMN minor_unit TYPE BIGINT
         USING (
           CASE
-            WHEN minor_unit::text ~ '^-?[0-9]+$' THEN minor_unit::text::bigint
+            WHEN minor_unit::text \~ '^-?[0-9]+$' THEN minor_unit::text::bigint
             ELSE 0::bigint
           END
         );
       END IF;
-    END $$;
+    END \];
 
     UPDATE wallets
     SET asset = COALESCE(NULLIF(asset, ''), NULLIF(currency, ''), 'NGN'),
@@ -326,7 +325,7 @@ function verifyTotpToken(secretBase32, token, window = 1) {
 // SHARED WALLET, KYC, NOTIFICATION & SECURITY HELPERS
 // ============================================================================
 function makeRef(prefix) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  return `\( {prefix}- \){Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 }
 
 function formatNgn(amount) {
@@ -727,7 +726,7 @@ async function handleRegister(req, res) {
 
     const baseHandle = (rawUser || email.split('@')[0]).replace(/[^a-z0-9_]/g, '').slice(0, 24) || 'nikofy_user';
     const taken = await client.query(`SELECT id FROM users WHERE LOWER(username) = $1`, [baseHandle]);
-    const finalHandle = taken.rows.length ? `${baseHandle}_${crypto.randomInt(100, 999)}` : baseHandle;
+    const finalHandle = taken.rows.length ? `\( {baseHandle}_ \){crypto.randomInt(100, 999)}` : baseHandle;
     const pwHash = await bcrypt.hash(password, 10);
 
     const { rows } = await client.query(
@@ -872,7 +871,7 @@ async function handleVerifyOtp(req, res) {
         `SELECT id FROM users WHERE LOWER(username) = $1 LIMIT 1`,
         [baseHandle]
       );
-      const uniqueHandle = handleTaken.length ? `${baseHandle}_${crypto.randomInt(100, 999)}` : baseHandle;
+      const uniqueHandle = handleTaken.length ? `\( {baseHandle}_ \){crypto.randomInt(100, 999)}` : baseHandle;
       const randomPassHash = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
 
       const { rows: created } = await client.query(
@@ -888,7 +887,6 @@ async function handleVerifyOtp(req, res) {
     const kycState = await applyAutoFreezeRules(client, user.id);
     const wallets = await getUserWallets(client, user.id);
 
-    // Record in-app login notification at the exact time login succeeds (no email)
     const loginTime = new Date();
     const { rows: recentLogin } = await client.query(
       `SELECT id FROM notifications
@@ -1125,7 +1123,7 @@ app.post(['/api/2fa/totp/setup', '/api/security/totp/setup'], authRequired, asyn
     await pool.query(`UPDATE users SET totp_secret = $1 WHERE id = $2`, [secret, req.userId]);
 
     const label = encodeURIComponent(`Nikofy.ng:${rows[0].email}`);
-    const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=Nikofy.ng&algorithm=SHA1&digits=6&period=30`;
+    const otpauthUrl = `otpauth://totp/\( {label}?secret= \){secret}&issuer=Nikofy.ng&algorithm=SHA1&digits=6&period=30`;
 
     return res.json({ ok: true, manualKey: secret, secret, otpauthUrl });
   } catch (err) {
@@ -1214,7 +1212,7 @@ app.post('/api/kyc/verify', authRequired, async (req, res) => {
 // ============================================================================
 // CRYPTO TRADE, PAYSTACK DEPOSIT, P2P, BANK WITHDRAWAL & EXTERNAL CRYPTO
 // ============================================================================
-app.post('/api/trade/execute', authRequired, async (req, res) => {
+async function handleTradeExecute(req, res) {
   const side = String(req.body?.side || '').toUpperCase();
   const asset = String(req.body?.asset || '').toUpperCase();
   const rateNgn = Number(req.body?.rateNgn || 0);
@@ -1337,7 +1335,11 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
   } finally {
     client.release();
   }
-});
+}
+
+// Primary + alias for frontend compatibility
+app.post('/api/trade/execute', authRequired, handleTradeExecute);
+app.post('/api/trade/crypto', authRequired, handleTradeExecute);
 
 // Paystack NGN Deposit Verification
 app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authRequired, async (req, res) => {
@@ -1373,7 +1375,7 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
       await client.query(
         `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
          VALUES ($1, $2, 'NGN_DEPOSIT', 'NGN Wallet Deposit (Paystack)', $3, $4, $5, $6)`,
-        [req.userId, reference, `Ref ${reference}`, `+${formatNgn(creditNgn)}`, creditNgn, completedAt]
+        [req.userId, reference, `Ref \( {reference}`, `+ \){formatNgn(creditNgn)}`, creditNgn, completedAt]
       );
 
       notification = await createNotification(client, {
@@ -1404,7 +1406,7 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
   }
 });
 
-// P2P Recipient Lookup — exact handle or email match first
+// P2P Recipient Lookup
 app.get('/api/p2p/lookup', authRequired, async (req, res) => {
   const q = String(req.query?.username || req.query?.recipient || req.query?.q || '')
     .trim()
@@ -1428,14 +1430,14 @@ app.get('/api/p2p/lookup', authRequired, async (req, res) => {
       ...rows[0],
       username: rows[0].username.startsWith('@') ? rows[0].username : `@${rows[0].username}`,
     };
-    return res.json({ ok: true, recipient: formatted, user: formatted });
+    return res.json({ ok: true, recipient: formatted, user: formatted, found: true });
   } catch (err) {
     return res.status(500).json({ ok: false, error: `Lookup failed: ${err.message}` });
   }
 });
 
 // P2P Transfer
-app.post('/api/p2p/transfer', authRequired, async (req, res) => {
+async function handleP2pTransfer(req, res) {
   const recipientQuery = String(req.body?.recipientUsername || req.body?.recipient || req.body?.username || '')
     .trim()
     .replace(/^@+/, '')
@@ -1539,7 +1541,7 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
       [
         recipient.id,
         inRef,
-        `From @${sender.username || `user #${req.userId}`}`,
+        `From @\( {sender.username || `user # \){req.userId}`}`,
         `+${amtLabel}`,
         ngnImpact,
         completedAt,
@@ -1550,7 +1552,7 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
       userId: req.userId,
       category: 'TRANSFER',
       title: 'P2P Transfer Sent',
-      message: `You sent ${amtLabel} to @${recipient.username} on ${formattedTime} (Ref: ${outRef}).`,
+      message: `You sent \( {amtLabel} to @ \){recipient.username} on ${formattedTime} (Ref: ${outRef}).`,
       reference: outRef,
       meta: {
         direction: 'OUT',
@@ -1567,7 +1569,7 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
       userId: recipient.id,
       category: 'TRANSFER',
       title: 'P2P Transfer Received',
-      message: `You received ${amtLabel} from @${sender.username || `user #${req.userId}`} on ${formattedTime} (Ref: ${inRef}).`,
+      message: `You received \( {amtLabel} from @ \){sender.username || `user #${req.userId}`} on ${formattedTime} (Ref: ${inRef}).`,
       reference: inRef,
       meta: {
         direction: 'IN',
@@ -1591,7 +1593,11 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
   } finally {
     client.release();
   }
-});
+}
+
+// Primary + alias for frontend compatibility
+app.post('/api/p2p/transfer', authRequired, handleP2pTransfer);
+app.post('/api/p2p/send', authRequired, handleP2pTransfer);
 
 // Bank Resolve & NGN Withdrawal
 app.get('/api/bank/resolve', authRequired, async (req, res) => {
@@ -1604,7 +1610,7 @@ app.get('/api/bank/resolve', authRequired, async (req, res) => {
   if (process.env.PAYSTACK_SECRET_KEY) {
     try {
       const resp = await fetch(
-        `https://api.paystack.co/bank/resolve?account_number=${accountNumber}&bank_code=${encodeURIComponent(bankCode)}`,
+        `https://api.paystack.co/bank/resolve?account_number=\( {accountNumber}&bank_code= \){encodeURIComponent(bankCode)}`,
         { headers: { Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}` } }
       );
       const data = await resp.json().catch(() => ({}));
@@ -1694,7 +1700,7 @@ async function handleNgnWithdrawal(req, res) {
     const completedAt = new Date();
     const ref = makeRef('WDR');
     const totalNgn = totalMinor / 100;
-    const destLabel = `${accountName || accountNumber} (${bankName || bankCode || 'Bank'})`;
+    const destLabel = `\( {accountName || accountNumber} ( \){bankName || bankCode || 'Bank'})`;
 
     await client.query(
       `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
@@ -1741,8 +1747,8 @@ async function handleNgnWithdrawal(req, res) {
 
 app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw', '/api/withdrawals/bank', '/api/bank/withdraw'], authRequired, handleNgnWithdrawal);
 
-// External Crypto Send & Deposit Address
-app.post('/api/crypto/external/address', authRequired, async (req, res) => {
+// External Crypto Deposit Address
+async function handleExternalDepositAddress(req, res) {
   const asset = String(req.body?.asset || 'USDT').toUpperCase();
   const network = String(req.body?.network || 'TRC20').toUpperCase();
   const suffix = crypto.randomBytes(6).toString('hex').toUpperCase();
@@ -1753,13 +1759,18 @@ app.post('/api/crypto/external/address', authRequired, async (req, res) => {
         ? `bc1qnikofy${suffix.toLowerCase()}`
         : `TNIKOFY${suffix}X9`;
   return res.json({ ok: true, asset, network, address, reference: makeRef('ADDR') });
-});
+}
+
+// Primary + alias for frontend compatibility
+app.post('/api/crypto/external/address', authRequired, handleExternalDepositAddress);
+app.post('/api/crypto/external/deposit-address', authRequired, handleExternalDepositAddress);
 
 app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, async (req, res) => {
   const {
     asset,
     network,
     destinationAddress,
+    toAddress,
     amountUsd,
     amountMinor,
     gasFeeMinor,
@@ -1770,12 +1781,13 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
   } = req.body || {};
   const finalTotp = totpCode || code || totp || '';
   const sym = String(asset || 'USDT').toUpperCase();
+  const dest = String(destinationAddress || toAddress || '').trim();
   const totalMinor =
     amountMinor !== undefined
       ? Number(amountMinor) + Number(gasFeeMinor || 0)
       : Math.round(Number(amountUsd || 0) * 100);
 
-  if (!destinationAddress || !Number.isSafeInteger(totalMinor) || !(totalMinor > 0)) {
+  if (!dest || !Number.isSafeInteger(totalMinor) || !(totalMinor > 0)) {
     return res.status(400).json({ ok: false, error: 'Destination address and positive amount required.' });
   }
 
@@ -1819,9 +1831,9 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
       [
         req.userId,
         ref,
-        `External ${sym} Send (${netLabel})`,
-        `To ${destinationAddress}`,
-        `-$${amtUsd.toFixed(2)}`,
+        `External \( {sym} Send ( \){netLabel})`,
+        `To ${dest}`,
+        `-\[ {amtUsd.toFixed(2)}`,
         completedAt,
       ]
     );
@@ -1830,13 +1842,13 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
       userId: req.userId,
       category: 'WITHDRAWAL',
       title: 'Crypto Withdrawal Sent',
-      message: `$${amtUsd.toFixed(2)} (${chargedAsset} • ${netLabel}) sent to ${destinationAddress} on ${formatActionTime(completedAt)} (Ref: ${ref}).`,
+      message: ` \]{amtUsd.toFixed(2)} (${chargedAsset} • ${netLabel}) sent to ${dest} on ${formatActionTime(completedAt)} (Ref: ${ref}).`,
       reference: ref,
       meta: {
         channel: 'EXTERNAL_CRYPTO',
         asset: chargedAsset,
         network: netLabel,
-        destinationAddress,
+        destinationAddress: dest,
         amountUsd: amtUsd,
         completedAt: completedAt.toISOString(),
       },
@@ -1893,8 +1905,8 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
       [
         req.userId,
         ref,
-        `${String(provider).toUpperCase()} (${String(category).toUpperCase()})`,
-        `${customerId}${desc ? ` • ${desc}` : ''}`,
+        `\( {String(provider).toUpperCase()} ( \){String(category).toUpperCase()})`,
+        `\( {customerId} \){desc ? ` • ${desc}` : ''}`,
         `-${formatNgn(amt)}`,
         -amt,
         JSON.stringify({ category, provider, customerId, planCode, planLabel, amountNgn: amt }),
@@ -1958,7 +1970,7 @@ app.post('/api/gift-cards/submit', authRequired, async (req, res) => {
   }
 });
 
-// GSUBZ Gaming Top-Up (FormData request + JSON response)
+// GSUBZ Gaming Top-Up
 async function dispatchLiveGamingTopup({ gameCode, packCode, playerId, serverId, ref }) {
   const apiUrl = String(process.env.GAMING_API_URL || 'https://api.gsubz.com').replace(/\/$/, '');
   const apiKey = String(process.env.GAMING_API_KEY || '').trim();
@@ -1993,15 +2005,16 @@ async function dispatchLiveGamingTopup({ gameCode, packCode, playerId, serverId,
 }
 
 app.post('/api/gaming/topup', authRequired, async (req, res) => {
-  const { gameCode, packCode, packName, playerId, serverId, baseNgn, passcode } = req.body || {};
+  const { gameCode, packCode, packName, playerId, serverId, baseNgn, totalNgn, passcode } = req.body || {};
   const cleanBase = Number(baseNgn || 0);
+  const cleanTotal = Number(totalNgn || 0) > 0 ? Number(totalNgn) : Math.round(cleanBase * 1.1);
+
   if (!gameCode || !playerId || !(cleanBase > 0)) {
     return res.status(400).json({ ok: false, error: 'Game, Player ID, and pack price are required.' });
   }
 
-  const commissionNgn = Math.round(cleanBase * 0.1);
-  const totalNgn = cleanBase + commissionNgn;
-  const totalMinor = toSafeMinor(totalNgn, 100);
+  const commissionNgn = Math.max(0, cleanTotal - cleanBase);
+  const totalMinor = toSafeMinor(cleanTotal, 100);
   if (!totalMinor) {
     return res.status(400).json({ ok: false, error: 'Invalid gaming top-up amount.' });
   }
@@ -2039,8 +2052,8 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
         ref,
         `${packName || packCode || 'Gaming Coins'} Sent`,
         `${gameCode} • ID: ${playerId}`,
-        `-${formatNgn(totalNgn)}`,
-        -totalNgn,
+        `-${formatNgn(cleanTotal)}`,
+        -cleanTotal,
         JSON.stringify({
           gameCode,
           packCode,
@@ -2049,7 +2062,7 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
           serverId,
           baseNgn: cleanBase,
           commissionNgn,
-          totalNgn,
+          totalNgn: cleanTotal,
           ...providerResult,
         }),
       ]
@@ -2062,7 +2075,7 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
       reference: ref,
       baseNgn: cleanBase,
       commissionNgn,
-      totalNgn,
+      totalNgn: cleanTotal,
       wallets,
       ...providerResult,
     });
@@ -2095,7 +2108,7 @@ function safeEqualPasscode(a, b) {
 function safeNumericExpr(textExpr) {
   return `
     CASE
-      WHEN NULLIF(TRIM(COALESCE(${textExpr}, '')), '') ~ '^-?[0-9]+(\\.[0-9]+)?$'
+      WHEN NULLIF(TRIM(COALESCE(\( {textExpr}, '')), '') \~ '^-?[0-9]+(\\.[0-9]+)? \)'
       THEN NULLIF(TRIM(${textExpr}), '')::numeric
       ELSE NULL
     END
@@ -2110,10 +2123,10 @@ function ledgerNgnValueSql(alias = 'l') {
   return `
     CASE
       WHEN UPPER(TRIM(COALESCE(${alias}.entry_type, ''))) = 'BUY_CRYPTO'
-        THEN COALESCE(ABS(${metaBuy}), ABS(COALESCE(${alias}.numeric_ngn, 0)), 0)
+        THEN COALESCE(ABS(\( {metaBuy}), ABS(COALESCE( \){alias}.numeric_ngn, 0)), 0)
       WHEN UPPER(TRIM(COALESCE(${alias}.entry_type, ''))) = 'SELL_CRYPTO'
-        THEN COALESCE(ABS(${metaSell}), ABS(COALESCE(${alias}.numeric_ngn, 0)), 0)
-      ELSE COALESCE(ABS(COALESCE(${alias}.numeric_ngn, 0)), ABS(${metaTotal}), ABS(${metaBase}), 0)
+        THEN COALESCE(ABS(\( {metaSell}), ABS(COALESCE( \){alias}.numeric_ngn, 0)), 0)
+      ELSE COALESCE(ABS(COALESCE(\( {alias}.numeric_ngn, 0)), ABS( \){metaTotal}), ABS(${metaBase}), 0)
     END
   `;
 }
@@ -2355,7 +2368,6 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
   }
 });
 
-// Read-only per-user detail inspector (balances shown as read-only; no fund edits)
 app.get('/api/admin/users/:id/inspect', authRequired, requireSalesAdmin, async (req, res) => {
   const userId = Number(req.params.id);
   if (!Number.isInteger(userId) || userId <= 0) {
