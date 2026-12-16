@@ -73,6 +73,7 @@ async function initDatabase() {
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       asset VARCHAR(16) NOT NULL,
       balance_minor BIGINT NOT NULL DEFAULT 0,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE(user_id, asset)
     );
 
@@ -85,6 +86,7 @@ async function initDatabase() {
     ALTER TABLE wallets ALTER COLUMN currency DROP NOT NULL;
     ALTER TABLE wallets ADD COLUMN IF NOT EXISTS network VARCHAR(32);
     ALTER TABLE wallets ALTER COLUMN network DROP NOT NULL;
+    ALTER TABLE wallets ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
     DO $$
     BEGIN
@@ -122,7 +124,8 @@ async function initDatabase() {
         currency = COALESCE(NULLIF(currency, ''), NULLIF(asset, ''), 'NGN'),
         network = COALESCE(NULLIF(network, ''), 'NATIVE'),
         balance_minor = COALESCE(balance_minor, minor_unit, 0::bigint),
-        minor_unit = COALESCE(minor_unit, balance_minor, 0::bigint)
+        minor_unit = COALESCE(minor_unit, balance_minor, 0::bigint),
+        updated_at = COALESCE(updated_at, NOW())
     WHERE asset IS NULL
        OR asset = ''
        OR currency IS NULL
@@ -350,6 +353,14 @@ function getAssetScale(asset) {
   return ['BTC', 'ETH', 'BNB', 'SOL'].includes(String(asset || '').toUpperCase()) ? 1e6 : 1e2;
 }
 
+function toSafeMinor(amount, scale) {
+  const num = Number(amount);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const minor = Math.round(num * scale);
+  if (!Number.isSafeInteger(minor) || minor <= 0) return null;
+  return minor;
+}
+
 /**
  * Creates an in-app notification at the exact time the event succeeds.
  * Intentionally does NOT send emails.
@@ -380,8 +391,8 @@ async function ensureDefaultWallets(client, userId) {
   const assets = ['NGN', 'USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL'];
   for (const asset of assets) {
     await client.query(
-      `INSERT INTO wallets (user_id, asset, currency, network, balance_minor, minor_unit)
-       VALUES ($1, $2, $2, 'NATIVE', 0, 0)
+      `INSERT INTO wallets (user_id, asset, currency, network, balance_minor, minor_unit, updated_at)
+       VALUES ($1, $2, $2, 'NATIVE', 0, 0, NOW())
        ON CONFLICT (user_id, asset) DO NOTHING`,
       [userId, asset]
     );
@@ -389,15 +400,22 @@ async function ensureDefaultWallets(client, userId) {
 }
 
 async function setWalletBalanceMinor(client, userId, asset, deltaMinor) {
+  const cleanAsset = String(asset || '').trim().toUpperCase();
+  const delta = Number(deltaMinor);
+  if (!cleanAsset || !Number.isSafeInteger(delta) || delta === 0) {
+    return { rowCount: 0, rows: [] };
+  }
+
   const res = await client.query(
     `UPDATE wallets
-     SET balance_minor = balance_minor + $1,
-         minor_unit = balance_minor + $1
+     SET balance_minor = COALESCE(balance_minor, minor_unit, 0) + $1,
+         minor_unit = COALESCE(balance_minor, minor_unit, 0) + $1,
+         updated_at = NOW()
      WHERE user_id = $2
-       AND asset = $3
-       AND (balance_minor + $1) >= 0
+       AND UPPER(asset) = $3
+       AND (COALESCE(balance_minor, minor_unit, 0) + $1) >= 0
      RETURNING balance_minor`,
-    [deltaMinor, userId, asset]
+    [delta, userId, cleanAsset]
   );
   return res;
 }
@@ -1224,8 +1242,8 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
 
     if (side === 'BUY') {
       const ngnAmount = Number(req.body?.ngnAmount || 0);
-      const ngnMinor = Math.round(ngnAmount * 100);
-      if (!(ngnMinor > 0)) {
+      const ngnMinor = toSafeMinor(ngnAmount, 100);
+      if (!ngnMinor) {
         await client.query('ROLLBACK');
         return res.status(400).json({ ok: false, error: 'Invalid NGN amount.' });
       }
@@ -1237,9 +1255,17 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
       }
 
       const cryptoCredited = Number(((ngnAmount * 0.995) / rateNgn).toFixed(decimals));
-      const cryptoMinor = Math.round(cryptoCredited * scale);
+      const cryptoMinor = toSafeMinor(cryptoCredited, scale);
+      if (!cryptoMinor) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Calculated crypto amount too small.' });
+      }
 
-      await setWalletBalanceMinor(client, req.userId, asset, cryptoMinor);
+      const credit = await setWalletBalanceMinor(client, req.userId, asset, cryptoMinor);
+      if (credit.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: `Could not credit ${asset} wallet.` });
+      }
 
       await client.query(
         `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, meta_json)
@@ -1261,8 +1287,8 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
       return res.json({ ok: true, reference: ref, cryptoCredited, wallets });
     } else {
       const cryptoAmount = Number(req.body?.cryptoAmount || 0);
-      const cryptoMinor = Math.round(cryptoAmount * scale);
-      if (!(cryptoMinor > 0)) {
+      const cryptoMinor = toSafeMinor(cryptoAmount, scale);
+      if (!cryptoMinor) {
         await client.query('ROLLBACK');
         return res.status(400).json({ ok: false, error: 'Invalid crypto amount.' });
       }
@@ -1274,9 +1300,17 @@ app.post('/api/trade/execute', authRequired, async (req, res) => {
       }
 
       const ngnCredited = Number((cryptoAmount * rateNgn * 0.995).toFixed(2));
-      const ngnMinor = Math.round(ngnCredited * 100);
+      const ngnMinor = toSafeMinor(ngnCredited, 100);
+      if (!ngnMinor) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Calculated NGN payout too small.' });
+      }
 
-      await setWalletBalanceMinor(client, req.userId, 'NGN', ngnMinor);
+      const credit = await setWalletBalanceMinor(client, req.userId, 'NGN', ngnMinor);
+      if (credit.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Could not credit NGN wallet.' });
+      }
 
       await client.query(
         `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, meta_json)
@@ -1326,12 +1360,16 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
     }
 
     const creditNgn = amountNgn > 0 ? amountNgn : 0;
-    const creditMinor = Math.round(creditNgn * 100);
+    const creditMinor = toSafeMinor(creditNgn, 100);
     let notification = null;
 
-    if (creditMinor > 0) {
+    if (creditMinor) {
       const completedAt = new Date();
-      await setWalletBalanceMinor(client, req.userId, 'NGN', creditMinor);
+      const credit = await setWalletBalanceMinor(client, req.userId, 'NGN', creditMinor);
+      if (credit.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Could not credit NGN wallet.' });
+      }
       await client.query(
         `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
          VALUES ($1, $2, 'NGN_DEPOSIT', 'NGN Wallet Deposit (Paystack)', $3, $4, $5, $6)`,
@@ -1402,11 +1440,11 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
     .trim()
     .replace(/^@+/, '')
     .toLowerCase();
-  const asset = String(req.body?.currency || req.body?.asset || 'NGN').toUpperCase();
-  const amount = Number(req.body?.amount || 0);
+  const asset = String(req.body?.currency || req.body?.asset || 'NGN').trim().toUpperCase();
+  const amount = Number(req.body?.amount);
   const passcode = req.body?.passcode;
 
-  if (!recipientQuery || !(amount > 0)) {
+  if (!recipientQuery || !Number.isFinite(amount) || !(amount > 0)) {
     return res.status(400).json({ ok: false, error: 'Recipient and positive amount required.' });
   }
 
@@ -1420,15 +1458,24 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
     }
 
     const { rows: senderRows } = await client.query(
-      `SELECT id, username, email FROM users WHERE id = $1`,
+      `SELECT id, username, email, account_status FROM users WHERE id = $1 FOR UPDATE`,
       [req.userId]
     );
     const sender = senderRows[0];
+    if (!sender) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ ok: false, error: 'Sender account not found.' });
+    }
+    if (String(sender.account_status || '').toUpperCase() !== 'ACTIVE') {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ ok: false, error: 'Your account is not active for P2P transfers.' });
+    }
 
     const { rows: recRows } = await client.query(
-      `SELECT id, username, email FROM users
+      `SELECT id, username, email, account_status FROM users
        WHERE LOWER(username) = $1 OR LOWER(email) = $1
-       LIMIT 1`,
+       LIMIT 1
+       FOR UPDATE`,
       [recipientQuery]
     );
     if (!recRows.length) {
@@ -1448,10 +1495,10 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
     await ensureDefaultWallets(client, recipient.id);
 
     const scale = getAssetScale(asset);
-    const minor = Math.round(amount * scale);
-    if (!(minor > 0)) {
+    const minor = toSafeMinor(amount, scale);
+    if (!minor) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ ok: false, error: 'Transfer amount too small.' });
+      return res.status(400).json({ ok: false, error: 'Transfer amount too small or invalid.' });
     }
 
     const debit = await setWalletBalanceMinor(client, req.userId, asset, -minor);
@@ -1460,14 +1507,18 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
       return res.status(400).json({ ok: false, error: `Insufficient ${asset} balance.` });
     }
 
-    await setWalletBalanceMinor(client, recipient.id, asset, minor);
+    const credit = await setWalletBalanceMinor(client, recipient.id, asset, minor);
+    if (credit.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: `Could not credit recipient ${asset} wallet.` });
+    }
 
     const completedAt = new Date();
     const formattedTime = formatActionTime(completedAt);
     const outRef = makeRef('P2POUT');
     const inRef = makeRef('P2PIN');
     const amtLabel = asset === 'NGN' ? formatNgn(amount) : `${amount} ${asset}`;
-    const ngnImpact = asset === 'NGN' ? amount : 0;
+    const ngnImpact = asset === 'NGN' ? Number(amount.toFixed(2)) : 0;
 
     await client.query(
       `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, created_at)
@@ -1488,7 +1539,7 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
       [
         recipient.id,
         inRef,
-        `From @${sender?.username || `user #${req.userId}`}`,
+        `From @${sender.username || `user #${req.userId}`}`,
         `+${amtLabel}`,
         ngnImpact,
         completedAt,
@@ -1516,14 +1567,14 @@ app.post('/api/p2p/transfer', authRequired, async (req, res) => {
       userId: recipient.id,
       category: 'TRANSFER',
       title: 'P2P Transfer Received',
-      message: `You received ${amtLabel} from @${sender?.username || `user #${req.userId}`} on ${formattedTime} (Ref: ${inRef}).`,
+      message: `You received ${amtLabel} from @${sender.username || `user #${req.userId}`} on ${formattedTime} (Ref: ${inRef}).`,
       reference: inRef,
       meta: {
         direction: 'IN',
         asset,
         amount,
         senderId: req.userId,
-        senderUsername: sender?.username || null,
+        senderUsername: sender.username || null,
         completedAt: completedAt.toISOString(),
       },
       occurredAt: completedAt,
@@ -1600,7 +1651,13 @@ async function handleNgnWithdrawal(req, res) {
   const feeMinor = feeKobo !== undefined ? Number(feeKobo) : Math.round(Number(feeNgn ?? 30) * 100);
   const totalMinor = amtMinor + feeMinor;
 
-  if (!/^[0-9]{10}$/.test(String(accountNumber || '')) || !(amtMinor >= 100000)) {
+  if (
+    !/^[0-9]{10}$/.test(String(accountNumber || '')) ||
+    !Number.isSafeInteger(amtMinor) ||
+    !(amtMinor >= 100000) ||
+    !Number.isSafeInteger(totalMinor) ||
+    !(totalMinor > 0)
+  ) {
     return res.status(400).json({ ok: false, error: 'Valid 10-digit account number and minimum ₦1,000 required.' });
   }
 
@@ -1718,7 +1775,7 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
       ? Number(amountMinor) + Number(gasFeeMinor || 0)
       : Math.round(Number(amountUsd || 0) * 100);
 
-  if (!destinationAddress || !(totalMinor > 0)) {
+  if (!destinationAddress || !Number.isSafeInteger(totalMinor) || !(totalMinor > 0)) {
     return res.status(400).json({ ok: false, error: 'Destination address and positive amount required.' });
   }
 
@@ -1817,7 +1874,11 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
     }
 
     await ensureDefaultWallets(client, req.userId);
-    const minor = Math.round(amt * 100);
+    const minor = toSafeMinor(amt, 100);
+    if (!minor) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'Invalid bill amount.' });
+    }
     const debit = await setWalletBalanceMinor(client, req.userId, 'NGN', -minor);
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
@@ -1940,7 +2001,10 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
 
   const commissionNgn = Math.round(cleanBase * 0.1);
   const totalNgn = cleanBase + commissionNgn;
-  const totalMinor = Math.round(totalNgn * 100);
+  const totalMinor = toSafeMinor(totalNgn, 100);
+  if (!totalMinor) {
+    return res.status(400).json({ ok: false, error: 'Invalid gaming top-up amount.' });
+  }
 
   const client = await pool.connect();
   try {
@@ -2395,7 +2459,8 @@ app.patch('/api/admin/users/:id/freeze', authRequired, requireSalesAdmin, async 
 });
 
 initDatabase()
-  .then(() => {require('./bot');
+  .then(() => {
+    require('./bot');
     app.listen(PORT, () => {
       console.log(`Nikofy.ng backend listening on port ${PORT}`);
     });
