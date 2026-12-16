@@ -24,6 +24,17 @@
       }
     };
   </script>
+  <style>
+    @media print {
+      header, #admin-passcode-gate, #admin-blocked, #admin-invoice-search, #admin-user-inspector, #admin-users-section, .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+    }
+  </style>
 </head>
 <body class="min-h-screen bg-nikofy-darkBg text-white font-sans p-4 sm:p-6">
   <div class="max-w-5xl mx-auto space-y-6">
@@ -33,8 +44,11 @@
         <h1 class="text-xl font-extrabold tracking-tight">Nikofy Sales &amp; Admin Console</h1>
         <p id="admin-status" class="text-xs text-slate-400">Waiting for Sales department password...</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <a href="./app.html" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700">Back to App</a>
+        <button id="btn-admin-ledger-nav" type="button" onclick="openAdminLedgerSection()" class="px-3 py-2 rounded-xl text-xs font-bold bg-nikofy-blue border border-nikofy-darkBorder hover:border-emerald-500 text-emerald-300">
+          Admin Ledger
+        </button>
         <button id="btn-refresh-admin" type="button" onclick="loadAdminDashboard()" class="px-3 py-2 rounded-xl text-xs font-bold bg-nikofy-green hover:bg-nikofy-greenLight">Refresh</button>
         <button id="btn-lock-admin" type="button" onclick="lockAdminConsole()" class="hidden px-3 py-2 rounded-xl text-xs font-bold bg-rose-700 hover:bg-rose-600">Lock</button>
       </div>
@@ -73,6 +87,7 @@
 
     <!-- Main Read-Only & Freeze Console -->
     <main id="admin-panel" class="hidden space-y-6">
+      <!-- Top Stats -->
       <section class="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4">
           <div class="text-xs text-slate-400">Total Users</div>
@@ -89,6 +104,100 @@
         <div class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4">
           <div class="text-xs text-slate-400">Funds Protection</div>
           <div id="stat-api" class="text-xs font-bold text-emerald-400 mt-2">Read-Only (No Fund Edits)</div>
+        </div>
+      </section>
+
+      <!-- 1. TECH SUPPORT: SEARCH TRANSACTION BY INVOICE NUMBER -->
+      <section id="admin-invoice-search" class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold">Tech Support — Invoice / Reference Lookup</h2>
+            <p class="text-xs text-slate-400">Search by transaction invoice number to inspect user account, date &amp; time, type, and whether it succeeded or had an issue.</p>
+          </div>
+          <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-300">Support Diagnostic</span>
+        </div>
+
+        <form onsubmit="searchInvoiceByNumber(event)" class="flex flex-col sm:flex-row gap-2">
+          <input
+            id="invoice-search-input"
+            type="text"
+            required
+            placeholder="Enter invoice / reference number (e.g. NIKO-90142 or GC-12345)"
+            class="flex-1 bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl px-3.5 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+          />
+          <button
+            id="btn-search-invoice"
+            type="submit"
+            class="px-4 py-2.5 rounded-xl text-xs font-extrabold bg-nikofy-green hover:bg-nikofy-greenLight shrink-0"
+          >
+            Search Invoice
+          </button>
+          <button
+            type="button"
+            onclick="clearInvoiceSearch()"
+            class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 shrink-0"
+          >
+            Clear
+          </button>
+        </form>
+
+        <div id="invoice-lookup-result" class="hidden bg-nikofy-darkBg border border-nikofy-darkBorder rounded-2xl p-4 space-y-3 text-xs"></div>
+      </section>
+
+      <!-- 2. COMPANY EARNINGS: OVERALL & LAST 24 HOURS -->
+      <section class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold">Company Earnings &amp; Net Profits</h2>
+            <p class="text-xs text-slate-400">Profits from gift cards, crypto fees, NGN withdrawal fees, and platform margins — Overall &amp; Live 24h.</p>
+          </div>
+          <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400">Overall + Live 24h</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Overall Earnings -->
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Overall Earnings</span>
+              <span id="earn-overall-total" class="text-xl font-extrabold text-emerald-400 tabular-nums">₦0.00</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+              <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+                <div class="text-[11px] text-slate-400">Gift Cards</div>
+                <div id="earn-overall-gc" class="font-extrabold text-amber-300 mt-0.5 tabular-nums">₦0.00</div>
+              </div>
+              <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+                <div class="text-[11px] text-slate-400">Crypto Fees</div>
+                <div id="earn-overall-crypto" class="font-extrabold text-sky-400 mt-0.5 tabular-nums">₦0.00</div>
+              </div>
+              <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+                <div class="text-[11px] text-slate-400">NGN Withdrawals</div>
+                <div id="earn-overall-wdr" class="font-extrabold text-emerald-300 mt-0.5 tabular-nums">₦0.00</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live 24h Earnings -->
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Live Earnings (24h)</span>
+              <span id="earn-24h-total" class="text-xl font-extrabold text-sky-400 tabular-nums">₦0.00</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+              <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+                <div class="text-[11px] text-slate-400">Gift Cards (24h)</div>
+                <div id="earn-24h-gc" class="font-extrabold text-amber-300 mt-0.5 tabular-nums">₦0.00</div>
+              </div>
+              <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+                <div class="text-[11px] text-slate-400">Crypto Fees (24h)</div>
+                <div id="earn-24h-crypto" class="font-extrabold text-sky-400 mt-0.5 tabular-nums">₦0.00</div>
+              </div>
+              <div class="bg-nikofy-darkCard rounded-xl p-2.5">
+                <div class="text-[11px] text-slate-400">NGN Wdr (24h)</div>
+                <div id="earn-24h-wdr" class="font-extrabold text-emerald-300 mt-0.5 tabular-nums">₦0.00</div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -179,6 +288,89 @@
         </div>
       </section>
 
+      <!-- 3. ADMIN LEDGER: DAILY TRADING VOLUME & NET PROFITS STATEMENT -->
+      <section id="admin-ledger-section" class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-extrabold">Admin Ledger — Daily Trading Volume &amp; Net Profits</h2>
+            <p class="text-xs text-slate-400">Download or print statements of daily trading volume and net profits for a selected date range.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 no-print">
+            <button
+              type="button"
+              onclick="downloadAdminProfitCsv()"
+              class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-slate-800 hover:bg-slate-700 border border-nikofy-darkBorder"
+            >
+              Download CSV
+            </button>
+            <button
+              type="button"
+              onclick="printAdminProfitStatement()"
+              class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-nikofy-green hover:bg-nikofy-greenLight"
+            >
+              Download / Print PDF Statement
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs no-print">
+          <div>
+            <label for="ledger-from-date" class="block text-slate-400 mb-1">From Date</label>
+            <input
+              id="ledger-from-date"
+              type="date"
+              onchange="renderAdminDailyLedger()"
+              class="w-full bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl px-3 py-2 text-white"
+            />
+          </div>
+          <div>
+            <label for="ledger-to-date" class="block text-slate-400 mb-1">To Date</label>
+            <input
+              id="ledger-to-date"
+              type="date"
+              onchange="renderAdminDailyLedger()"
+              class="w-full bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl px-3 py-2 text-white"
+            />
+          </div>
+          <div class="flex items-end gap-2">
+            <button type="button" onclick="setAdminLedgerRange(7)" class="px-3 py-2 rounded-xl bg-nikofy-darkBg border border-nikofy-darkBorder hover:border-emerald-500 font-bold">7d</button>
+            <button type="button" onclick="setAdminLedgerRange(30)" class="px-3 py-2 rounded-xl bg-nikofy-darkBg border border-nikofy-darkBorder hover:border-emerald-500 font-bold">30d</button>
+            <button type="button" onclick="setAdminLedgerRange(365)" class="px-3 py-2 rounded-xl bg-nikofy-darkBg border border-nikofy-darkBorder hover:border-emerald-500 font-bold">All</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl p-3">
+            <div class="text-slate-400">Period Trading Volume</div>
+            <div id="ledger-period-volume" class="text-lg font-extrabold text-sky-400 mt-0.5 tabular-nums">₦0.00</div>
+          </div>
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl p-3">
+            <div class="text-slate-400">Period Net Profit</div>
+            <div id="ledger-period-profit" class="text-lg font-extrabold text-emerald-400 mt-0.5 tabular-nums">₦0.00</div>
+          </div>
+          <div class="bg-nikofy-darkBg border border-nikofy-darkBorder rounded-xl p-3">
+            <div class="text-slate-400">Active Days in Range</div>
+            <div id="ledger-period-days" class="text-lg font-extrabold mt-0.5 tabular-nums">0</div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto bg-nikofy-darkBg border border-nikofy-darkBorder rounded-2xl">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-nikofy-darkBorder text-slate-400">
+                <th class="py-2.5 px-3">Date</th>
+                <th class="py-2.5 px-3 text-right">Tx Count</th>
+                <th class="py-2.5 px-3 text-right">Trading Volume</th>
+                <th class="py-2.5 px-3 text-right">Net Profit</th>
+              </tr>
+            </thead>
+            <tbody id="admin-daily-ledger-tbody" class="divide-y divide-nikofy-darkBorder">
+              <tr><td colspan="4" class="py-4 px-3 text-slate-400">Loading daily ledger...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Selected User Inspector (Read-Only) -->
       <section id="admin-user-inspector" class="hidden bg-nikofy-darkCard border border-emerald-500/40 rounded-2xl p-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -213,7 +405,7 @@
       </section>
 
       <!-- User Accounts & Freeze Control -->
-      <section class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 space-y-4">
+      <section id="admin-users-section" class="bg-nikofy-darkCard border border-nikofy-darkBorder rounded-2xl p-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-extrabold">User Accounts &amp; Freeze Control</h2>
@@ -236,7 +428,9 @@
     const STORAGE_KEY = 'nikofy_ng_state_v1';
     const ADMIN_SESSION_KEY = 'nikofy_sales_admin_token';
     const API_BASE_URL = 'https://nikofy-ng-1.onrender.com';
+
     let adminUsersCache = [];
+    let adminRecordsCache = [];
     let selectedUserId = null;
 
     function escapeHtml(str) {
@@ -256,15 +450,18 @@
       });
     }
 
-    function getSavedToken() {
+    function getSavedAppState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return '';
-        const parsed = JSON.parse(raw);
-        return typeof parsed?.authToken === 'string' ? parsed.authToken : '';
+        return raw ? JSON.parse(raw) : null;
       } catch (_) {
-        return '';
+        return null;
       }
+    }
+
+    function getSavedToken() {
+      const st = getSavedAppState();
+      return typeof st?.authToken === 'string' ? st.authToken : '';
     }
 
     function getAdminToken() {
@@ -322,6 +519,7 @@
     function lockAdminConsole() {
       setAdminToken('');
       adminUsersCache = [];
+      adminRecordsCache = [];
       selectedUserId = null;
       document.getElementById('admin-user-inspector').classList.add('hidden');
       document.getElementById('admin-blocked').classList.add('hidden');
@@ -332,6 +530,11 @@
     function closeUserInspector() {
       selectedUserId = null;
       document.getElementById('admin-user-inspector').classList.add('hidden');
+    }
+
+    function openAdminLedgerSection() {
+      const sec = document.getElementById('admin-ledger-section');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     async function unlockAdminWithPassword(e) {
@@ -376,6 +579,358 @@
       }
     }
 
+    // =====================================================================
+    // 1. TECH SUPPORT INVOICE / REFERENCE LOOKUP
+    // =====================================================================
+    function clearInvoiceSearch() {
+      const inp = document.getElementById('invoice-search-input');
+      const box = document.getElementById('invoice-lookup-result');
+      if (inp) inp.value = '';
+      if (box) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+      }
+    }
+
+    function normalizeInvoiceRecord(raw, fallbackQuery = '') {
+      const tx = raw?.transaction || raw?.entry || raw?.record || raw || {};
+      const user = raw?.user || tx.user || {};
+      const statusRaw = String(tx.status || tx.state || 'COMPLETED').toUpperCase();
+      const hasIssue = ['FAILED', 'ERROR', 'DECLINED', 'REVERSED', 'PENDING', 'STUCK', 'CANCELLED'].some((k) => statusRaw.includes(k)) || Boolean(tx.error || tx.failureReason || tx.issue);
+      const dtValue = tx.createdAt || tx.created_at || tx.timestamp || '';
+      const formattedDt = dtValue && !Number.isNaN(new Date(dtValue).getTime())
+        ? new Date(dtValue).toLocaleString('en-NG')
+        : (dtValue || 'Not recorded');
+
+      return {
+        invoiceNumber: tx.reference || tx.id || tx.invoice || fallbackQuery,
+        userName: user.fullName || user.name || user.username || tx.username || 'Account User',
+        userHandle: user.username || tx.username || '',
+        userEmail: user.email || tx.email || '—',
+        userPhone: user.phone || tx.phone || '—',
+        userId: user.id || tx.userId || tx.user_id || '—',
+        kycTier: user.kycTier || tx.kycTier || '—',
+        txType: tx.type || tx.entry_type || tx.category || 'Transaction',
+        title: tx.title || tx.description || '',
+        amountText: tx.amountText || tx.amount_text || fmtNgnAdmin(tx.numericNgn ?? tx.numeric_ngn ?? tx.amount ?? 0),
+        dateTime: formattedDt,
+        status: statusRaw,
+        hasIssue,
+        issueDetail: tx.error || tx.failureReason || tx.issue || (hasIssue ? `Status is ${statusRaw} — check provider/settlement log.` : 'No issue detected; transaction completed cleanly.'),
+      };
+    }
+
+    async function searchInvoiceByNumber(e) {
+      e.preventDefault();
+      const query = (document.getElementById('invoice-search-input')?.value || '').trim();
+      if (!query) return;
+
+      const btn = document.getElementById('btn-search-invoice');
+      const box = document.getElementById('invoice-lookup-result');
+      btn.disabled = true;
+      btn.textContent = 'Searching...';
+      box.classList.remove('hidden');
+      box.innerHTML = `<p class="text-slate-400">Looking up invoice <span class="font-mono text-white">${escapeHtml(query)}</span>...</p>`;
+
+      try {
+        let found = null;
+
+        try {
+          const res = await fetch(`${API_BASE_URL}/api/admin/invoices/lookup?ref=${encodeURIComponent(query)}&_t=${Date.now()}`, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: adminHeaders()
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.ok !== false && (data.transaction || data.entry || data.record || data.invoice || data.reference || data.id)) {
+            found = normalizeInvoiceRecord(data, query);
+          }
+        } catch (_) {}
+
+        if (!found) {
+          const needle = query.toLowerCase();
+          const matchedRecord = adminRecordsCache.find((r) =>
+            String(r.reference || r.id || '').toLowerCase() === needle ||
+            String(r.reference || r.id || '').toLowerCase().includes(needle)
+          );
+          if (matchedRecord) {
+            found = normalizeInvoiceRecord({ transaction: matchedRecord }, query);
+          }
+        }
+
+        if (!found) {
+          const localState = getSavedAppState();
+          const localLedger = Array.isArray(localState?.ledger) ? localState.ledger : [];
+          const localMatch = localLedger.find((item) =>
+            String(item.id || item.reference || '').toLowerCase() === query.toLowerCase()
+          );
+          if (localMatch) {
+            found = normalizeInvoiceRecord({ transaction: localMatch, user: localState?.user || {} }, query);
+          }
+        }
+
+        if (!found) {
+          box.innerHTML = `
+            <div class="flex items-center justify-between gap-2 text-rose-300 font-bold">
+              <span>No transaction found for invoice "${escapeHtml(query)}".</span>
+              <span class="px-2 py-0.5 rounded-full bg-rose-500/20 text-[10px]">NOT FOUND</span>
+            </div>
+            <p class="text-slate-400">Double-check the invoice/reference code or confirm the backend /api/admin/invoices/lookup route is deployed.</p>
+          `;
+          return;
+        }
+
+        const statusBadge = found.hasIssue
+          ? `<span class="px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-extrabold text-[10px]">ISSUE / ${escapeHtml(found.status)}</span>`
+          : `<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-extrabold text-[10px]">SUCCESSFUL (${escapeHtml(found.status)})</span>`;
+
+        box.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-nikofy-darkBorder">
+            <div>
+              <span class="text-slate-400">Invoice #:</span>
+              <span class="font-mono font-extrabold text-white ml-1">${escapeHtml(found.invoiceNumber)}</span>
+            </div>
+            ${statusBadge}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div class="bg-nikofy-darkCard rounded-xl p-2.5 border border-nikofy-darkBorder">
+              <div class="text-[11px] text-slate-400">User &amp; Account</div>
+              <div class="font-extrabold text-white mt-0.5">${escapeHtml(found.userName)}</div>
+              <div class="text-[11px] text-slate-400">${escapeHtml(found.userEmail)} · ID: ${escapeHtml(found.userId)}</div>
+            </div>
+            <div class="bg-nikofy-darkCard rounded-xl p-2.5 border border-nikofy-darkBorder">
+              <div class="text-[11px] text-slate-400">Date &amp; Time</div>
+              <div class="font-extrabold text-white mt-0.5">${escapeHtml(found.dateTime)}</div>
+              <div class="text-[11px] text-slate-400">KYC: ${escapeHtml(found.kycTier)}</div>
+            </div>
+            <div class="bg-nikofy-darkCard rounded-xl p-2.5 border border-nikofy-darkBorder">
+              <div class="text-[11px] text-slate-400">Transaction Type &amp; Amount</div>
+              <div class="font-extrabold text-emerald-400 mt-0.5">${escapeHtml(found.txType)} · ${escapeHtml(found.amountText)}</div>
+              <div class="text-[11px] text-slate-400 truncate">${escapeHtml(found.title)}</div>
+            </div>
+          </div>
+
+          <div class="rounded-xl p-2.5 border ${found.hasIssue ? 'bg-rose-950/40 border-rose-500/40 text-rose-200' : 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'}">
+            <strong>Diagnostic Check:</strong> ${escapeHtml(found.issueDetail)}
+          </div>
+        `;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Search Invoice';
+      }
+    }
+
+    // =====================================================================
+    // 2. COMPANY EARNINGS (OVERALL & LIVE 24H)
+    // =====================================================================
+    function estimateProfitFromRecord(rec) {
+      const amt = Math.abs(Number(rec.numeric_ngn ?? rec.numericNgn ?? 0));
+      const kind = String(rec.entry_type || rec.type || rec.title || '').toUpperCase();
+      if (Number.isFinite(Number(rec.profit_ngn ?? rec.profitNgn))) {
+        return Number(rec.profit_ngn ?? rec.profitNgn);
+      }
+      if (kind.includes('WITHDRAW')) return 30;
+      if (kind.includes('GIFT_CARD') || kind.includes('GIFT CARD')) return amt * 0.03;
+      if (kind.includes('TRADE') || kind.includes('CRYPTO')) return amt * 0.005;
+      return 0;
+    }
+
+    function renderCompanyEarnings(analyticsData = {}, earningsApiData = {}) {
+      const ovApi = earningsApiData.overall || analyticsData.earnings?.overall || {};
+      const r24Api = earningsApiData.rolling24h || analyticsData.earnings?.rolling24h || {};
+
+      let ovGc = Number(ovApi.gift_card_profit_ngn ?? ovApi.giftCardProfitNgn ?? 0);
+      let ovCrypto = Number(ovApi.crypto_fee_ngn ?? ovApi.cryptoFeeNgn ?? 0);
+      let ovWdr = Number(ovApi.withdrawal_fee_ngn ?? ovApi.withdrawalFeeNgn ?? 0);
+      let ovTotal = Number(ovApi.total_profit_ngn ?? ovApi.totalProfitNgn ?? 0);
+
+      let d24Gc = Number(r24Api.gift_card_profit_ngn ?? r24Api.giftCardProfitNgn ?? 0);
+      let d24Crypto = Number(r24Api.crypto_fee_ngn ?? r24Api.cryptoFeeNgn ?? 0);
+      let d24Wdr = Number(r24Api.withdrawal_fee_ngn ?? r24Api.withdrawalFeeNgn ?? 0);
+      let d24Total = Number(r24Api.total_profit_ngn ?? r24Api.totalProfitNgn ?? 0);
+
+      if (ovTotal === 0 && ovGc === 0 && ovCrypto === 0 && ovWdr === 0 && adminRecordsCache.length > 0) {
+        const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+        adminRecordsCache.forEach((r) => {
+          const amt = Math.abs(Number(r.numeric_ngn ?? r.numericNgn ?? 0));
+          const kind = String(r.entry_type || r.type || r.title || '').toUpperCase();
+          const ts = r.created_at || r.createdAt ? new Date(r.created_at || r.createdAt).getTime() : Date.now();
+          const is24h = !Number.isNaN(ts) && ts >= cutoff24h;
+
+          let gc = 0, cr = 0, wd = 0;
+          if (kind.includes('WITHDRAW')) wd = 30;
+          else if (kind.includes('GIFT_CARD') || kind.includes('GIFT CARD')) gc = amt * 0.03;
+          else if (kind.includes('TRADE') || kind.includes('CRYPTO')) cr = amt * 0.005;
+
+          ovGc += gc; ovCrypto += cr; ovWdr += wd;
+          if (is24h) { d24Gc += gc; d24Crypto += cr; d24Wdr += wd; }
+        });
+        ovTotal = ovGc + ovCrypto + ovWdr;
+        d24Total = d24Gc + d24Crypto + d24Wdr;
+      } else if (ovTotal === 0) {
+        ovTotal = ovGc + ovCrypto + ovWdr;
+      }
+
+      if (d24Total === 0 && (d24Gc || d24Crypto || d24Wdr)) {
+        d24Total = d24Gc + d24Crypto + d24Wdr;
+      }
+
+      document.getElementById('earn-overall-total').textContent = fmtNgnAdmin(ovTotal);
+      document.getElementById('earn-overall-gc').textContent = fmtNgnAdmin(ovGc);
+      document.getElementById('earn-overall-crypto').textContent = fmtNgnAdmin(ovCrypto);
+      document.getElementById('earn-overall-wdr').textContent = fmtNgnAdmin(ovWdr);
+
+      document.getElementById('earn-24h-total').textContent = fmtNgnAdmin(d24Total);
+      document.getElementById('earn-24h-gc').textContent = fmtNgnAdmin(d24Gc);
+      document.getElementById('earn-24h-crypto').textContent = fmtNgnAdmin(d24Crypto);
+      document.getElementById('earn-24h-wdr').textContent = fmtNgnAdmin(d24Wdr);
+    }
+
+    // =====================================================================
+    // 3. ADMIN LEDGER: DAILY TRADING VOLUME & NET PROFITS + STATEMENT EXPORT
+    // =====================================================================
+    function setAdminLedgerRange(days) {
+      const toEl = document.getElementById('ledger-to-date');
+      const fromEl = document.getElementById('ledger-from-date');
+      const now = new Date();
+      const toStr = now.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+      if (toEl) toEl.value = toStr;
+
+      if (days >= 365) {
+        if (fromEl) fromEl.value = '2024-01-01';
+      } else {
+        const past = new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+        if (fromEl) fromEl.value = past.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+      }
+      renderAdminDailyLedger();
+    }
+
+    function getAdminDailyRows() {
+      const fromStr = document.getElementById('ledger-from-date')?.value || '2024-01-01';
+      const toStr = document.getElementById('ledger-to-date')?.value || '2099-12-31';
+      const byDay = new Map();
+
+      const sourceList = adminRecordsCache.length > 0
+        ? adminRecordsCache
+        : (Array.isArray(getSavedAppState()?.ledger) ? getSavedAppState().ledger : []);
+
+      sourceList.forEach((r) => {
+        const rawDt = r.created_at || r.createdAt || '';
+        const dObj = rawDt ? new Date(rawDt) : new Date();
+        const dayKey = Number.isNaN(dObj.getTime())
+          ? new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' })
+          : dObj.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+
+        if (dayKey < fromStr || dayKey > toStr) return;
+
+        const amt = Math.abs(Number(r.numeric_ngn ?? r.numericNgn ?? 0));
+        const profit = estimateProfitFromRecord(r);
+        const cur = byDay.get(dayKey) || { date: dayKey, count: 0, volumeNgn: 0, netProfitNgn: 0 };
+        cur.count += 1;
+        cur.volumeNgn += amt;
+        cur.netProfitNgn += profit;
+        byDay.set(dayKey, cur);
+      });
+
+      return Array.from(byDay.values()).sort((a, b) => b.date.localeCompare(a.date));
+    }
+
+    function renderAdminDailyLedger() {
+      const rows = getAdminDailyRows();
+      const tbody = document.getElementById('admin-daily-ledger-tbody');
+      const totalVol = rows.reduce((s, r) => s + r.volumeNgn, 0);
+      const totalProfit = rows.reduce((s, r) => s + r.netProfitNgn, 0);
+
+      document.getElementById('ledger-period-volume').textContent = fmtNgnAdmin(totalVol);
+      document.getElementById('ledger-period-profit').textContent = fmtNgnAdmin(totalProfit);
+      document.getElementById('ledger-period-days').textContent = String(rows.length);
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-4 px-3 text-slate-400">No daily trading volume or profit records in this date range.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows.map((r) => `
+        <tr>
+          <td class="py-2.5 px-3 font-mono font-bold text-white">${escapeHtml(r.date)}</td>
+          <td class="py-2.5 px-3 text-right tabular-nums text-slate-300">${r.count}</td>
+          <td class="py-2.5 px-3 text-right tabular-nums font-bold text-sky-400">${fmtNgnAdmin(r.volumeNgn)}</td>
+          <td class="py-2.5 px-3 text-right tabular-nums font-extrabold text-emerald-400">${fmtNgnAdmin(r.netProfitNgn)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function downloadAdminProfitCsv() {
+      const rows = getAdminDailyRows();
+      const lines = [
+        ['Date', 'Transactions', 'Trading Volume (NGN)', 'Net Profit (NGN)'].join(','),
+        ...rows.map((r) => [r.date, r.count, r.volumeNgn.toFixed(2), r.netProfitNgn.toFixed(2)].join(','))
+      ];
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nikofy-daily-volume-profit-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function printAdminProfitStatement() {
+      const rows = getAdminDailyRows();
+      const fromStr = document.getElementById('ledger-from-date')?.value || 'Start';
+      const toStr = document.getElementById('ledger-to-date')?.value || 'Today';
+      const totalVol = rows.reduce((s, r) => s + r.volumeNgn, 0);
+      const totalProfit = rows.reduce((s, r) => s + r.netProfitNgn, 0);
+
+      const win = window.open('', '_blank', 'width=820,height=680');
+      if (!win) {
+        window.print();
+        return;
+      }
+
+      const tableRows = rows.length
+        ? rows.map((r) => `
+            <tr>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-family:monospace;">${escapeHtml(r.date)}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">${r.count}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">${fmtNgnAdmin(r.volumeNgn)}</td>
+              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;">${fmtNgnAdmin(r.netProfitNgn)}</td>
+            </tr>
+          `).join('')
+        : `<tr><td colspan="4" style="padding:14px;text-align:center;color:#64748b;">No records for selected dates.</td></tr>`;
+
+      win.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head><title>Nikofy.ng Daily Volume &amp; Net Profit Statement</title></head>
+        <body style="font-family:Inter,Arial,sans-serif;padding:24px;color:#0f172a;">
+          <h2 style="margin:0 0 4px;">NIKOFY.NG — Daily Trading Volume &amp; Net Profit Ledger</h2>
+          <p style="margin:0 0 14px;font-size:12px;color:#475569;">
+            Period: <strong>${escapeHtml(fromStr)}</strong> to <strong>${escapeHtml(toStr)}</strong><br>
+            Total Trading Volume: <strong>${fmtNgnAdmin(totalVol)}</strong> &bull; Total Net Profit: <strong>${fmtNgnAdmin(totalProfit)}</strong>
+          </p>
+          <table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <thead>
+              <tr style="background:#f1f5f9;">
+                <th style="padding:8px;text-align:left;">Date</th>
+                <th style="padding:8px;text-align:right;">Transactions</th>
+                <th style="padding:8px;text-align:right;">Trading Volume</th>
+                <th style="padding:8px;text-align:right;">Net Profit</th>
+              </tr>
+            </thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+          <script>window.onload = function(){ window.print(); };<\/script>
+        </body>
+        </html>
+      `);
+      win.document.close();
+    }
+
+    // =====================================================================
+    // EXISTING INSPECTOR, USERS, ANALYTICS & DASHBOARD FLOWS
+    // =====================================================================
     async function inspectUserAccount(userId) {
       selectedUserId = Number(userId);
       const panel = document.getElementById('admin-user-inspector');
@@ -487,12 +1042,25 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) {
           document.getElementById('vol-overall-sub').textContent = data.error || `Analytics error (HTTP ${res.status})`;
+          renderCompanyEarnings({}, {});
+          renderAdminDailyLedger();
           return;
         }
 
         const ov = data.overall || {};
         const r24 = data.rolling24h || {};
         const ds = data.dateSummary || {};
+        const records = Array.isArray(data.dateRecords) ? data.dateRecords : [];
+
+        if (Array.isArray(data.allRecords) && data.allRecords.length > 0) {
+          adminRecordsCache = data.allRecords;
+        } else if (records.length > 0) {
+          const map = new Map(adminRecordsCache.map((item) => [String(item.reference || item.id || JSON.stringify(item)), item]));
+          records.forEach((item) => {
+            map.set(String(item.reference || item.id || JSON.stringify(item)), item);
+          });
+          adminRecordsCache = Array.from(map.values());
+        }
 
         document.getElementById('vol-overall-total').textContent = fmtNgnAdmin(ov.total_volume_ngn);
         document.getElementById('vol-overall-sub').textContent =
@@ -509,26 +1077,39 @@
         document.getElementById('date-stat-count').textContent = String(Number(ds.date_tx_count || 0));
 
         const listEl = document.getElementById('admin-date-records');
-        const records = Array.isArray(data.dateRecords) ? data.dateRecords : [];
         if (!records.length) {
           listEl.innerHTML = `<p class="py-3 text-slate-400">No ledger or gift card records found for ${escapeHtml(data.selectedDate || '')}.</p>`;
-          return;
+        } else {
+          listEl.innerHTML = records.map((r) => `
+            <div class="py-2.5 flex items-center justify-between gap-2">
+              <div>
+                <div class="font-bold">${escapeHtml(r.title || r.entry_type || 'Record')}</div>
+                <div class="text-[11px] text-slate-400">${escapeHtml(r.reference || '')} · ${escapeHtml(r.subtitle || '')}</div>
+              </div>
+              <div class="text-right">
+                <div class="font-extrabold">${escapeHtml(r.amount_text || fmtNgnAdmin(r.numeric_ngn))}</div>
+                <div class="text-[11px] text-slate-400">${escapeHtml(r.status || 'COMPLETED')}</div>
+              </div>
+            </div>
+          `).join('');
         }
 
-        listEl.innerHTML = records.map((r) => `
-          <div class="py-2.5 flex items-center justify-between gap-2">
-            <div>
-              <div class="font-bold">${escapeHtml(r.title || r.entry_type || 'Record')}</div>
-              <div class="text-[11px] text-slate-400">${escapeHtml(r.reference || '')} · ${escapeHtml(r.subtitle || '')}</div>
-            </div>
-            <div class="text-right">
-              <div class="font-extrabold">${escapeHtml(r.amount_text || fmtNgnAdmin(r.numeric_ngn))}</div>
-              <div class="text-[11px] text-slate-400">${escapeHtml(r.status || 'COMPLETED')}</div>
-            </div>
-          </div>
-        `).join('');
+        let earningsApi = {};
+        try {
+          const earnRes = await fetch(`${API_BASE_URL}/api/admin/earnings?_t=${Date.now()}`, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: adminHeaders()
+          });
+          if (earnRes.ok) earningsApi = await earnRes.json().catch(() => ({}));
+        } catch (_) {}
+
+        renderCompanyEarnings(data, earningsApi);
+        renderAdminDailyLedger();
       } catch (err) {
         document.getElementById('vol-overall-sub').textContent = `Network error: ${err.message || err}`;
+        renderCompanyEarnings({}, {});
+        renderAdminDailyLedger();
       }
     }
 
@@ -601,6 +1182,10 @@
         document.getElementById('stat-users').textContent = String(data.stats?.totalUsers ?? adminUsersCache.length);
         document.getElementById('stat-frozen').textContent = String(data.stats?.frozenUsers ?? adminUsersCache.filter((u) => u.frozen).length);
         document.getElementById('stat-kyc').textContent = String(data.stats?.pendingKyc ?? 0);
+
+        if (!document.getElementById('ledger-from-date')?.value || !document.getElementById('ledger-to-date')?.value) {
+          setAdminLedgerRange(30);
+        }
 
         renderAdminUsers();
         await loadAdminAnalytics();
