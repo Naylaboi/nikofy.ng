@@ -36,6 +36,7 @@
       color: var(--text);
       line-height: 1.6;
       transition: background 0.25s ease, color 0.25s ease;
+      overflow-x: hidden;
     }
 
     /* Header & Top-Right 3-Line Menu */
@@ -49,7 +50,9 @@
       padding: 0.9rem 6%;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
+      transition: box-shadow 0.3s ease;
     }
+    header.scrolled { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
 
     .brand-link { display: flex; align-items: center; text-decoration: none; }
     .brand-link img { height: 42px; width: auto; object-fit: contain; display: block; }
@@ -112,7 +115,8 @@
       gap: 0.35rem;
       z-index: 99;
     }
-    .dropdown.show { display: flex; }
+    .dropdown.show { display: flex; animation: pop 0.22s ease; }
+    @keyframes pop { from { opacity: 0; transform: translateY(-8px) scale(0.97); } }
 
     .dropdown a {
       text-decoration: none;
@@ -132,12 +136,28 @@
     .dropdown a.primary-item:hover { background: var(--primary-hover); }
 
     /* Hero Section */
+    .hero-wrap { position: relative; overflow: hidden; }
+    .hero-bg { position: absolute; inset: 0; pointer-events: none; }
+    .orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.35; }
+    .orb.o1 { width: 380px; height: 380px; background: var(--primary); top: -120px; left: 8%; animation: drift1 14s ease-in-out infinite; }
+    .orb.o2 { width: 320px; height: 320px; background: var(--accent); top: 40px; right: 6%; animation: drift2 17s ease-in-out infinite; }
+    @keyframes drift1 { 50% { transform: translate(90px, 60px) scale(1.15); } }
+    @keyframes drift2 { 50% { transform: translate(-80px, 70px) scale(1.1); } }
+    :root[data-theme="light"] .orb { opacity: 0.2; }
+
     .hero {
+      position: relative;
       max-width: 920px;
       margin: 0 auto;
       padding: 4.5rem 6% 3rem;
       text-align: center;
     }
+    .hero > * { opacity: 0; transform: translateY(22px); animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+    .hero > :nth-child(2) { animation-delay: 0.12s; }
+    .hero > :nth-child(3) { animation-delay: 0.24s; }
+    .hero > :nth-child(4) { animation-delay: 0.36s; }
+    @keyframes rise { to { opacity: 1; transform: none; } }
+
     .pill {
       display: inline-block;
       padding: 0.3rem 0.85rem;
@@ -171,10 +191,32 @@
       border-radius: 10px;
       font-weight: 600;
       font-size: 0.98rem;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
     }
-    .btn-primary { background: var(--primary); color: #fff; }
+    .btn:hover { transform: translateY(-2px); }
+    .btn-primary { background: var(--primary); color: #fff; animation: glow 2.8s ease-in-out infinite; }
     .btn-primary:hover { background: var(--primary-hover); }
+    @keyframes glow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.45); }
+      50% { box-shadow: 0 0 0 10px rgba(37, 99, 235, 0); }
+    }
     .btn-outline { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+
+    /* Scrolling service strip */
+    .strip { overflow: hidden; border-block: 1px solid var(--border); background: var(--surface); padding: 0.85rem 0; margin-bottom: 1.5rem; }
+    .strip-track { display: flex; gap: 0.75rem; width: max-content; animation: slide 32s linear infinite; }
+    .strip:hover .strip-track { animation-play-state: paused; }
+    .strip-track span {
+      white-space: nowrap;
+      padding: 0.4rem 1.1rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    @keyframes slide { to { transform: translateX(-50%); } }
 
     /* Services Grid */
     .section {
@@ -196,9 +238,14 @@
       border: 1px solid var(--border);
       border-radius: 14px;
       overflow: hidden;
-      transition: transform 0.2s ease;
+      transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, opacity 0.7s ease;
     }
-    .service-card:hover { transform: translateY(-3px); }
+    .service-card:hover {
+      transform: translateY(-5px);
+      border-color: var(--primary);
+      box-shadow: 0 18px 36px -14px rgba(37, 99, 235, 0.5);
+    }
+    .js .service-card:not(.show) { opacity: 0; transform: translateY(28px); }
 
     .service-card img {
       width: 100%;
@@ -206,7 +253,9 @@
       object-fit: cover;
       display: block;
       background: #1e293b;
+      transition: transform 0.6s ease;
     }
+    .service-card:hover img { transform: scale(1.07); }
 
     .service-body { padding: 1rem; }
     .service-body h3 { font-size: 1.05rem; margin-bottom: 0.3rem; }
@@ -218,6 +267,12 @@
       border-top: 1px solid var(--border);
       color: var(--muted);
       font-size: 0.9rem;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      .hero > * { opacity: 1; transform: none; }
+      .js .service-card:not(.show) { opacity: 1; transform: none; }
     }
   </style>
 </head>
@@ -245,17 +300,26 @@
   </nav>
 
   <main>
-    <section class="hero">
-      <span class="pill">Fast • Secure • Smart</span>
-      <h1>Everything You Need in One Platform — Gaming, TV, Bills & Crypto</h1>
-      <p>
-        Nikofy brings Call of Duty Mobile top-ups, TV subscriptions, mobile data & airtime, and crypto wallets (BTC, ETH & USDT) together in one straightforward experience.
-      </p>
-      <div class="cta-row">
-        <a href="app.html?mode=signup" class="btn btn-primary">Create an Account</a>
-        <a href="app.html?mode=login" class="btn btn-outline">Sign In</a>
+    <div class="hero-wrap">
+      <div class="hero-bg" aria-hidden="true"><div class="orb o1"></div><div class="orb o2"></div></div>
+      <section class="hero">
+        <span class="pill">Fast • Secure • Smart</span>
+        <h1>Everything You Need in One Platform — Gaming, TV, Bills & Crypto</h1>
+        <p>
+          Nikofy brings Call of Duty Mobile top-ups, TV subscriptions, mobile data & airtime, and crypto wallets (BTC, ETH & USDT) together in one straightforward experience.
+        </p>
+        <div class="cta-row">
+          <a href="app.html?mode=signup" class="btn btn-primary">Create an Account</a>
+          <a href="app.html?mode=login" class="btn btn-outline">Sign In</a>
+        </div>
+      </section>
+    </div>
+
+    <div class="strip" aria-hidden="true">
+      <div class="strip-track" id="stripTrack">
+        <span>Call of Duty Mobile</span><span>MTN</span><span>Glo</span><span>Airtel</span><span>DStv</span><span>GOtv</span><span>StarTimes</span><span>Bitcoin</span><span>Ethereum</span><span>USDT</span>
       </div>
-    </section>
+    </div>
 
     <section class="section">
       <h2 class="section-title">What You Can Do on Nikofy</h2>
@@ -376,6 +440,31 @@
         dropdownMenu.classList.remove('show');
       }
     });
+
+    /* ---- Animations ---- */
+    // Header shadow once you scroll
+    const header = document.querySelector('header');
+    addEventListener('scroll', () => header.classList.toggle('scrolled', scrollY > 10), { passive: true });
+
+    // Duplicate the strip so it loops seamlessly
+    const track = document.getElementById('stripTrack');
+    track.innerHTML += track.innerHTML;
+
+    // Cards fade up one after another as they enter the screen
+    if ('IntersectionObserver' in window) {
+      root.classList.add('js');
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((en) => {
+          if (en.isIntersecting) {
+            const i = [...en.target.parentNode.children].indexOf(en.target);
+            en.target.style.transitionDelay = (i % 4) * 80 + 'ms';
+            en.target.classList.add('show');
+            io.unobserve(en.target);
+          }
+        });
+      }, { threshold: 0.15 });
+      document.querySelectorAll('.service-card').forEach((c) => io.observe(c));
+    }
   </script>
 </body>
 </html>
