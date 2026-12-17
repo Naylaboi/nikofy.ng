@@ -710,7 +710,7 @@ app.get('/api/me', authRequired, async (req, res) => {
     const kycState = await applyAutoFreezeRules(client, req.userId);
     const { rows } = await client.query(
       `SELECT id, email, phone, username, kyc_tier, kyc_status, account_status,
-              date_of_birth, totp_enabled,
+              date_of_birth, totp_enabled, full_name, country, state, city, created_at,
               (passcode_hash IS NOT NULL OR pin_hash IS NOT NULL) AS has_passcode
        FROM users WHERE id = $1`,
       [req.userId]
@@ -734,6 +734,11 @@ app.get('/api/me', authRequired, async (req, res) => {
         kycStatus: u.kyc_status,
         accountStatus: kycState.accountStatus,
         dateOfBirth: u.date_of_birth,
+        fullName: u.full_name,
+        country: u.country,
+        state: u.state,
+        city: u.city,
+        createdAt: u.created_at,
         totpEnabled: Boolean(u.totp_enabled),
         hasPasscode: Boolean(u.has_passcode),
       },
