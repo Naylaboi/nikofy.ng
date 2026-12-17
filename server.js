@@ -34,6 +34,50 @@ const pool = new Pool({
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '15mb' }));
 
+// Idempotency: a repeated POST with the same Idempotency-Key replays the first
+// successful response instead of repeating a money action. Failed (4xx/5xx)
+// attempts are not stored, so users can correct a mistake and retry.
+app.use(async (req, res, next) => {
+  const key = String(req.headers['idempotency-key'] || '').slice(0, 120);
+  if (req.method !== 'POST' || !key) return next();
+  let userId;
+  try {
+    const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    userId = jwt.verify(tok, JWT_SECRET).userId;
+  } catch (_) {
+    return next();
+  }
+  const path = req.path.slice(0, 160);
+  try {
+    const ins = await pool.query(
+      `INSERT INTO idempotency_keys (user_id, idem_key, path) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING 1`,
+      [userId, key, path]
+    );
+    if (!ins.rowCount) {
+      const { rows } = await pool.query(
+        `SELECT status_code, response_json FROM idempotency_keys WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
+        [userId, key, path]
+      );
+      if (rows[0]?.response_json) return res.status(rows[0].status_code || 200).json(rows[0].response_json);
+      return res.status(409).json({ ok: false, error: 'This request is already being processed.' });
+    }
+    const origJson = res.json.bind(res);
+    res.json = (body) => {
+      const q = res.statusCode >= 400
+        ? pool.query(`DELETE FROM idempotency_keys WHERE user_id = $1 AND idem_key = $2 AND path = $3`, [userId, key, path])
+        : pool.query(
+            `UPDATE idempotency_keys SET status_code = $4, response_json = $5 WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
+            [userId, key, path, res.statusCode, JSON.stringify(body)]
+          );
+      q.catch(() => {});
+      return origJson(body);
+    };
+    return next();
+  } catch (err) {
+    return next();
+  }
+});
+
 // ============================================================================
 // DATABASE INITIALIZATION & SAFE SCHEMA MIGRATIONS
 // ============================================================================
@@ -159,6 +203,22 @@ async function initDatabase() {
     ALTER TABLE email_otps ALTER COLUMN code_hash DROP NOT NULL;
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS used BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS signup_json JSONB;
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(160);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(80);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS state VARCHAR(80);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS city VARCHAR(80);
+
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      user_id INTEGER NOT NULL,
+      idem_key VARCHAR(120) NOT NULL,
+      path VARCHAR(160) NOT NULL,
+      status_code INTEGER,
+      response_json JSONB,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, idem_key, path)
+    );
 
     CREATE TABLE IF NOT EXISTS ledger_entries (
       id SERIAL PRIMARY KEY,
@@ -798,9 +858,41 @@ async function handleSendOtp(req, res) {
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
   try {
+    let signupJson = null;
+    if (req.path.includes('/register/')) {
+      const username = String(req.body?.username || '').trim().replace(/^@+/, '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24);
+      const password = String(req.body?.password || '');
+      const fullName = String(req.body?.fullName || '').trim().slice(0, 160);
+      if (!username || password.length < 6 || !fullName) {
+        return res.status(400).json({ ok: false, error: 'Full name, username and a 6+ character password are required.' });
+      }
+      const dup = await pool.query(
+        `SELECT (SELECT COUNT(*) FROM users WHERE LOWER(username) = $1) AS u,
+                (SELECT COUNT(*) FROM users WHERE LOWER(email) = $2) AS e`,
+        [username, email]
+      );
+      if (Number(dup.rows[0].u) > 0) {
+        return res.status(409).json({ ok: false, error: `The username @${username} is already taken. Please choose another.` });
+      }
+      if (Number(dup.rows[0].e) > 0) {
+        return res.status(409).json({ ok: false, error: 'An account with this email already exists. Please Sign In.' });
+      }
+      const clean = (v, n) => String(v || '').trim().slice(0, n) || null;
+      signupJson = {
+        username,
+        fullName,
+        passwordHash: await bcrypt.hash(password, 10),
+        phone: clean(req.body?.phone, 40),
+        dateOfBirth: clean(req.body?.dateOfBirth, 32),
+        country: clean(req.body?.country, 80),
+        state: clean(req.body?.state, 80),
+        city: clean(req.body?.city, 80),
+      };
+    }
+
     await pool.query(
-      `INSERT INTO email_otps (email, purpose, code, expires_at) VALUES ($1, $2, $3, $4)`,
-      [email, purpose, code, expiresAt]
+      `INSERT INTO email_otps (email, purpose, code, expires_at, signup_json) VALUES ($1, $2, $3, $4, $5)`,
+      [email, purpose, code, expiresAt, signupJson ? JSON.stringify(signupJson) : null]
     );
 
     let emailSent = false;
@@ -847,7 +939,7 @@ async function handleVerifyOtp(req, res) {
   try {
     await client.query('BEGIN');
     const { rows: otpRows } = await client.query(
-      `SELECT id FROM email_otps
+      `SELECT id, signup_json FROM email_otps
        WHERE email = $1 AND purpose = $2 AND code = $3 AND used = FALSE AND expires_at > NOW()
        ORDER BY id DESC LIMIT 1`,
       [email, purpose, code]
@@ -861,6 +953,24 @@ async function handleVerifyOtp(req, res) {
 
     let { rows: userRows } = await client.query(`SELECT * FROM users WHERE LOWER(email) = $1`, [email]);
     let user = userRows[0];
+
+    const su = otpRows[0].signup_json || null;
+    let isNewUser = false;
+    if (!user && su) {
+      const { rows: clash } = await client.query(`SELECT id FROM users WHERE LOWER(username) = $1 LIMIT 1`, [su.username]);
+      if (clash.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ ok: false, error: `The username @${su.username} was just taken. Please choose another.` });
+      }
+      const { rows: created } = await client.query(
+        `INSERT INTO users (email, phone, username, password_hash, full_name, date_of_birth, country, state, city, kyc_tier, kyc_status, account_status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'TIER_1', 'Unverified', 'ACTIVE')
+         RETURNING *`,
+        [email, su.phone, su.username, su.passwordHash, su.fullName, su.dateOfBirth, su.country, su.state, su.city]
+      );
+      user = created[0];
+      isNewUser = true;
+    }
 
     if (!user) {
       const baseHandle =
@@ -914,6 +1024,19 @@ async function handleVerifyOtp(req, res) {
     }
 
     await client.query('COMMIT');
+
+    if (isNewUser && process.env.SENDGRID_API_KEY && process.env.SENDGRID_FROM_EMAIL) {
+      const first = String(user.full_name || user.username).split(/\s+/)[0];
+      sgMail
+        .send({
+          to: user.email,
+          from: process.env.SENDGRID_FROM_EMAIL,
+          subject: `Welcome to Nikofy.ng, ${first}!`,
+          text: `Hi ${first}, welcome to Nikofy.ng (@${user.username}). Next steps: set your 4-digit transaction passcode, enable Google Authenticator 2FA, and complete KYC to unlock higher limits. Need help? Email ${process.env.SENDGRID_FROM_EMAIL.includes('@') ? 'support@nikofy.ng' : 'support'}.`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:520px"><h2 style="color:#064E3B">Welcome to Nikofy.ng, ${first}!</h2><p>Your account <strong>@${user.username}</strong> is ready. Fast, secure and smart: gaming top-ups, data and bills, crypto, gift cards and free P2P transfers in one place.</p><p><strong>Get started:</strong></p><ol><li>Set your 4-digit transaction passcode</li><li>Enable Google Authenticator 2FA</li><li>Complete KYC to unlock higher limits</li></ol><p>Need help? Email <a href="mailto:support@nikofy.ng">support@nikofy.ng</a>.</p></div>`,
+        })
+        .catch((e) => console.error('Welcome email error:', e));
+    }
 
     const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
     return res.json({
