@@ -204,6 +204,10 @@ async function initDatabase() {
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS used BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS signup_json JSONB;
+    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS pw_verified BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(160);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(80);
@@ -891,8 +895,8 @@ async function handleSendOtp(req, res) {
     }
 
     await pool.query(
-      `INSERT INTO email_otps (email, purpose, code, expires_at, signup_json) VALUES ($1, $2, $3, $4, $5)`,
-      [email, purpose, code, expiresAt, signupJson ? JSON.stringify(signupJson) : null]
+      `INSERT INTO email_otps (email, purpose, code, expires_at, signup_json, pw_verified) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [email, purpose, code, expiresAt, signupJson ? JSON.stringify(signupJson) : null, req.pwVerified === true]
     );
 
     let emailSent = false;
@@ -939,7 +943,7 @@ async function handleVerifyOtp(req, res) {
   try {
     await client.query('BEGIN');
     const { rows: otpRows } = await client.query(
-      `SELECT id, signup_json FROM email_otps
+      `SELECT id, signup_json, pw_verified FROM email_otps
        WHERE email = $1 AND purpose = $2 AND code = $3 AND used = FALSE AND expires_at > NOW()
        ORDER BY id DESC LIMIT 1`,
       [email, purpose, code]
@@ -947,6 +951,12 @@ async function handleVerifyOtp(req, res) {
     if (!otpRows.length) {
       await client.query('ROLLBACK');
       return res.status(400).json({ ok: false, error: 'Invalid or expired 6-digit OTP code.' });
+    }
+
+    // A sign-in code only counts if the password was checked first (closes the code-only login route)
+    if (!otpRows[0].signup_json && !otpRows[0].pw_verified) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ ok: false, error: 'Please sign in with your email and password first.' });
     }
 
     await client.query(`UPDATE email_otps SET used = TRUE WHERE id = $1`, [otpRows[0].id]);
@@ -1064,14 +1074,179 @@ async function handleVerifyOtp(req, res) {
   }
 }
 
+// Sign-in step 1: check the password, then email the 6-digit code
+async function handleLoginInitiate(req, res) {
+  const identifier = String(req.body?.identifier || req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!identifier || !password) {
+    return res.status(400).json({ ok: false, error: 'Enter your email and password.' });
+  }
+  const fail = () =>
+    res.status(401).json({ ok: false, error: 'Incorrect email or password. Forgot your password? Tap "Forgot password?" to reset it.' });
+
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, email, password_hash, failed_logins, locked_until
+       FROM users WHERE LOWER(email) = $1 OR phone = $1 LIMIT 1`,
+      [identifier]
+    );
+    if (!rows.length) return fail();
+    const u = rows[0];
+
+    if (u.locked_until && new Date(u.locked_until) > new Date()) {
+      return res.status(429).json({ ok: false, error: 'Too many wrong attempts. Try again in 15 minutes, or reset your password.' });
+    }
+
+    const ok = await bcrypt.compare(password, u.password_hash || '');
+    if (!ok) {
+      const n = Number(u.failed_logins || 0) + 1;
+      await pool.query(`UPDATE users SET failed_logins = $1, locked_until = $2 WHERE id = $3`, [
+        n >= 5 ? 0 : n,
+        n >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null,
+        u.id,
+      ]);
+      return fail();
+    }
+
+    await pool.query(`UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1`, [u.id]);
+    req.pwVerified = true;
+    req.body = { ...req.body, email: u.email, purpose: 'LOGIN' };
+    const origJson = res.json.bind(res);
+    res.json = (b) => origJson({ ...b, email: u.email });
+    return handleSendOtp(req, res);
+  } catch (err) {
+    console.error('/api/auth/login/initiate error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not sign you in right now. Please try again.' });
+  }
+}
+
 app.post('/api/auth/register', handleRegister);
 app.post('/api/auth/register/initiate', handleSendOtp);
 app.post('/api/auth/register/verify-otp', handleVerifyOtp);
 app.post('/api/auth/login', handleLogin);
-app.post('/api/auth/login/initiate', handleSendOtp);
+app.post('/api/auth/login/initiate', handleLoginInitiate);
 app.post('/api/auth/login/verify-otp', handleVerifyOtp);
 app.post('/api/auth/otp/send', handleSendOtp);
 app.post('/api/auth/otp/verify', handleVerifyOtp);
+
+// ----------------------------------------------------------------------------
+// FORGOT PASSWORD: 6-digit email code, then set a new password
+// ----------------------------------------------------------------------------
+app.post('/api/auth/password/forgot', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ ok: false, error: 'Enter a valid email address.' });
+  }
+  // Same answer whether or not the account exists, so nobody can probe which emails are registered.
+  const generic = { ok: true, message: 'If an account exists for that email, a 6-digit code has been sent.' };
+  try {
+    const { rows } = await pool.query(`SELECT id, full_name, username FROM users WHERE LOWER(email) = $1 LIMIT 1`, [email]);
+    if (!rows.length) return res.json(generic);
+
+    const { rows: recent } = await pool.query(
+      `SELECT COUNT(*)::int AS n FROM email_otps
+       WHERE email = $1 AND purpose = 'PWRESET' AND created_at > NOW() - INTERVAL '1 hour'`,
+      [email]
+    );
+    if (recent[0].n >= 3) return res.json(generic); // stops email flooding
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    await pool.query(`UPDATE email_otps SET used = TRUE WHERE email = $1 AND purpose = 'PWRESET' AND used = FALSE`, [email]);
+    await pool.query(
+      `INSERT INTO email_otps (email, purpose, code, expires_at) VALUES ($1, 'PWRESET', $2, $3)`,
+      [email, code, new Date(Date.now() + 10 * 60 * 1000)]
+    );
+
+    if (process.env.SENDGRID_API_KEY && process.env.SENDGRID_FROM_EMAIL) {
+      const first = String(rows[0].full_name || rows[0].username || 'there').split(/\s+/)[0];
+      sgMail
+        .send({
+          to: email,
+          from: process.env.SENDGRID_FROM_EMAIL,
+          subject: `Your Nikofy.ng password reset code: ${code}`,
+          text: `Hi ${first}, your Nikofy.ng password reset code is ${code}. It expires in 10 minutes. If you did not ask for this, ignore this email and your password will stay the same.`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:480px"><h2 style="color:#064E3B">Reset your password</h2><p>Hi ${first}, use this code to reset your Nikofy.ng password:</p><p style="font-size:30px;font-weight:800;letter-spacing:8px">${code}</p><p>It expires in 10 minutes. If you did not ask for this, ignore this email and your password will stay the same.</p></div>`,
+        })
+        .catch((e) => console.error('Password reset email error:', e));
+    }
+    return res.json(generic);
+  } catch (err) {
+    console.error('/api/auth/password/forgot error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not process your request. Please try again.' });
+  }
+});
+
+app.post('/api/auth/password/reset', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const code = String(req.body?.code || '').trim();
+  const newPassword = String(req.body?.newPassword || '');
+  if (!email || !/^[0-9]{6}$/.test(code)) {
+    return res.status(400).json({ ok: false, error: 'Enter your email and the 6-digit code.' });
+  }
+  if (newPassword.length < 6) {
+    return res.status(400).json({ ok: false, error: 'New password must be at least 6 characters.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `SELECT id, code, attempts FROM email_otps
+       WHERE email = $1 AND purpose = 'PWRESET' AND used = FALSE AND expires_at > NOW()
+       ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+      [email]
+    );
+    if (!rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ ok: false, error: 'Invalid or expired code. Please request a new one.' });
+    }
+    const otp = rows[0];
+    if (otp.attempts >= 5) {
+      await client.query(`UPDATE email_otps SET used = TRUE WHERE id = $1`, [otp.id]);
+      await client.query('COMMIT');
+      return res.status(429).json({ ok: false, error: 'Too many incorrect attempts. Please request a new code.' });
+    }
+    if (!safeEqualPasscode(otp.code, code)) {
+      await client.query(`UPDATE email_otps SET attempts = attempts + 1 WHERE id = $1`, [otp.id]);
+      await client.query('COMMIT');
+      return res.status(400).json({ ok: false, error: 'Incorrect code. Please check and try again.' });
+    }
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    const upd = await client.query(
+      `UPDATE users SET password_hash = $1 WHERE LOWER(email) = $2 RETURNING id`,
+      [hash, email]
+    );
+    await client.query(`UPDATE email_otps SET used = TRUE WHERE email = $1 AND purpose = 'PWRESET'`, [email]);
+    if (upd.rows.length) {
+      await createNotification(client, {
+        userId: upd.rows[0].id,
+        category: 'SECURITY',
+        title: 'Password Changed',
+        message: `Your Nikofy.ng password was changed on ${formatActionTime()}. If this was not you, email support@nikofy.ng immediately.`,
+      });
+    }
+    await client.query('COMMIT');
+
+    if (process.env.SENDGRID_API_KEY && process.env.SENDGRID_FROM_EMAIL) {
+      sgMail
+        .send({
+          to: email,
+          from: process.env.SENDGRID_FROM_EMAIL,
+          subject: 'Your Nikofy.ng password was changed',
+          text: 'Your Nikofy.ng password was just changed. If this was not you, email support@nikofy.ng immediately.',
+        })
+        .catch((e) => console.error('Password changed email error:', e));
+    }
+    return res.json({ ok: true, message: 'Password updated. You can now sign in.' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('/api/auth/password/reset error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not change the password. Please try again.' });
+  } finally {
+    client.release();
+  }
+});
 
 // ============================================================================
 // PASSCODE, SENSITIVE ACCOUNT UPDATES & 2FA (TOTP)
@@ -2128,10 +2303,24 @@ async function dispatchLiveGamingTopup({ gameCode, packCode, playerId, serverId,
   };
 }
 
+// Official gaming pack prices (NGN). The server charges THESE prices, never the amount the app sends.
+const GAME_PACK_PRICES = {
+  'codm-30-cp': 680, 'codm-80-cp': 1680, 'codm-420-cp': 8250, 'codm-880-cp': 16510, 'codm-2400-cp': 41010, 'codm-5000-cp': 82520,
+  'ff-100-dia': 1590, 'ff-210-dia': 3180, 'ff-530-dia': 7940, 'ff-1080-dia': 15870, 'ff-2200-dia': 31730,
+  'ef-105-coins': 1520, 'ef-315-coins': 4530, 'ef-525-coins': 7520, 'ef-1050-coins': 15010,
+  'ef-2100-coins': 29020, 'ef-3150-coins': 41030, 'ef-5250-coins': 65920, 'ef-10500-coins': 130050,
+  'pubg-60-uc': 1870, 'pubg-325-uc': 9020, 'pubg-660-uc': 17820,
+  'rbx-400': 9460, 'rbx-800': 18480, 'rbx-1700': 37950,
+};
+
 app.post('/api/gaming/topup', authRequired, async (req, res) => {
   const { gameCode, packCode, packName, playerId, serverId, baseNgn, totalNgn, passcode } = req.body || {};
-  const cleanBase = Number(baseNgn || 0);
-  const cleanTotal = Number(totalNgn || 0) > 0 ? Number(totalNgn) : Math.round(cleanBase * 1.1);
+  const listedPrice = GAME_PACK_PRICES[String(packCode || '')];
+  if (!listedPrice) {
+    return res.status(400).json({ ok: false, error: 'This gaming pack is not available. Please refresh and try again.' });
+  }
+  const cleanBase = listedPrice;
+  const cleanTotal = listedPrice;
 
   if (!gameCode || !playerId || !(cleanBase > 0)) {
     return res.status(400).json({ ok: false, error: 'Game, Player ID, and pack price are required.' });
