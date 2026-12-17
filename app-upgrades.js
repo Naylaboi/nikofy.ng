@@ -409,5 +409,25 @@
   });
   handleGameTitleChange();
 
+  /* ---------- hide developer / demo parts from customers ---------- */
+  ['nikofy-api-status', 'bill-api-diagnostic', 'bills-api-badge', 'bill-variations-status'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+  });
+  const demoBtn = $('button[onclick="fillDemoCredentials()"]');
+  if (demoBtn && demoBtn.parentNode) demoBtn.parentNode.remove();
+  const kycId = $('#kyc-id-number');
+  if (kycId) { kycId.value = ''; kycId.placeholder = '11-digit BVN / NIN'; }
+
+  /* ---------- clean address bar: nikofy.ng/app instead of nikofy.ng/app.html?mode=... ---------- */
+  const mode = new URLSearchParams(location.search).get('mode');
+  if (mode === 'signup' && !appState.authenticated) switchAuthTab('signup');
+  if (/\/app\.html$/.test(location.pathname)) {
+    // only shorten the address if this host really serves the app at /app (so a refresh never breaks)
+    _f('/app').then((r) => r.ok ? r.text() : '').then((t) => {
+      if (t.includes('id="auth-screen"')) history.replaceState(null, '', location.pathname.replace(/app\.html$/, 'app'));
+    }).catch(() => {});
+  }
+
   if (appState.authenticated) syncAllUI();
 })();
