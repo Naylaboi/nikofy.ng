@@ -409,6 +409,252 @@
   });
   handleGameTitleChange();
 
+  /* ---------- Assets tab: all crypto lives here ---------- */
+  const st2 = document.createElement('style');
+  st2.textContent = `
+  .nk-row{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:18px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.08);transition:transform .2s,border-color .2s;color:inherit}
+  .nk-row:hover{transform:translateY(-2px);border-color:#10b981}
+  .nk-row.nk-in{animation:nkrow .5s both}
+  @keyframes nkrow{from{opacity:0;transform:translateY(12px)}}
+  .nk-coin{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:18px;flex:none}
+  .nk-chip2{padding:8px 16px;border-radius:999px;font-size:12px;font-weight:800;border:1px solid rgba(148,163,184,.3);color:inherit}
+  .nk-chip2.on{background:rgba(16,185,129,.15);color:#059669;border-color:rgba(16,185,129,.4)}
+  .dark .nk-chip2.on{color:#34d399}
+  .nk-act{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 8px;border-radius:18px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.08);font-size:12px;font-weight:800;transition:transform .2s,border-color .2s;color:inherit}
+  .nk-act:hover,.nk-act:active{transform:translateY(-2px);border-color:#10b981}
+  .nk-act i{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:rgba(16,185,129,.15);color:#059669}
+  .dark .nk-act i{color:#34d399}
+  .nk-pnl{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:12px;font-size:12px;font-weight:800;background:rgba(16,185,129,.1)}
+  .nk-pnl.down{background:rgba(244,63,94,.1)}
+  @media (prefers-reduced-motion:reduce){.nk-row.nk-in{animation:none}}`;
+  document.head.appendChild(st2);
+
+  const ASSET_COINS = {
+    BTC: { name: 'Bitcoin', glyph: '₿', color: '#f59e0b' },
+    ETH: { name: 'Ethereum', glyph: 'Ξ', color: '#6366f1' },
+    USDT: { name: 'Tether', glyph: '₮', color: '#10b981' },
+    USDC: { name: 'USD Coin', glyph: '$', color: '#38bdf8' },
+    BNB: { name: 'BNB', glyph: 'B', color: '#eab308' },
+    SOL: { name: 'Solana', glyph: '◎', color: '#a855f7' },
+  };
+  const mk = (sym) => MARKET_COINS[sym] || MARKET_COINS.USDT;
+  const qtyDec = (sym) => (SIX_DECIMAL_ASSETS.has(sym) ? 6 : 2);
+  function holdings() {
+    return Object.keys(ASSET_COINS).map((sym) => {
+      const qty = Number(appState.balances[sym] || 0);
+      const price = mk(sym).price;
+      return { sym, qty, value: qty * price, chg: parseFloat(mk(sym).change) || 0, ...ASSET_COINS[sym] };
+    });
+  }
+
+  const ICON = (p) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+  const CARD = 'bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl';
+  const assetView = document.createElement('section');
+  assetView.id = 'view-assets';
+  assetView.className = 'app-view hidden space-y-5';
+  assetView.innerHTML = `
+    <div class="max-w-xl mx-auto space-y-5">
+      <div class="${CARD} p-5 sm:p-6">
+        <div class="relative mx-auto w-64 h-64 sm:w-72 sm:h-72">
+          <svg id="nk-ring" viewBox="0 0 200 200" class="w-full h-full -rotate-90 text-slate-900 dark:text-white" aria-hidden="true"></svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-12">
+            <div class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">Total Crypto Portfolio
+              <button type="button" id="nk-eye-total" onclick="toggleBalancePrivacy()" aria-label="Show or hide balances" class="text-sm">👁️</button></div>
+            <div id="nk-total" class="text-xl sm:text-2xl font-extrabold tabular-nums mt-1 text-slate-900 dark:text-white break-all"></div>
+          </div>
+        </div>
+        <div class="flex justify-center mt-2"><span id="nk-pnl" class="nk-pnl"></span></div>
+        <div class="grid grid-cols-3 gap-2.5 mt-5">
+          <button type="button" class="nk-act" onclick="openTradeTab('buy')"><i>${ICON('<path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 20h16"/>')}</i>Buy</button>
+          <button type="button" class="nk-act" onclick="openTradeTab('sell')"><i>${ICON('<path d="M12 21V9m0 0l-4 4m4-4l4 4"/><path d="M4 4h16"/>')}</i>Sell</button>
+          <button type="button" class="nk-act" onclick="openTransferTab('p2p')"><i>${ICON('<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/>')}</i>Send</button>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="nk-asset-q" type="search" placeholder="Search assets" class="min-w-0 flex-1 bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-full px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none" />
+        <button type="button" class="nk-chip2 on" data-f="mine">My Assets</button>
+        <button type="button" class="nk-chip2" data-f="all">All Tokens</button>
+      </div>
+      <div id="nk-asset-list" class="space-y-2.5"></div>
+    </div>`;
+  $('main').appendChild(assetView);
+
+  // Assets button in both navigation bars
+  const WALLET = '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/>';
+  const dHome = $('.nav-pill[data-nav="home"]');
+  const dBtn = document.createElement('button');
+  dBtn.type = 'button'; dBtn.dataset.nav = 'assets';
+  dBtn.className = 'nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5';
+  dBtn.setAttribute('onclick', "navigateTo('assets')");
+  dBtn.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${WALLET}</svg><span>Assets</span>`;
+  dHome.insertAdjacentElement('afterend', dBtn);
+  const mHome = $('.mobile-nav-btn[data-nav="home"]');
+  const mBtn = document.createElement('button');
+  mBtn.type = 'button'; mBtn.dataset.nav = 'assets';
+  mBtn.className = 'mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5';
+  mBtn.setAttribute('onclick', "navigateTo('assets')");
+  mBtn.innerHTML = `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${WALLET}</svg><span>Assets</span>`;
+  mHome.insertAdjacentElement('afterend', mBtn);
+  mHome.parentNode.classList.replace('grid-cols-7', 'grid-cols-8');
+
+  // Home: the crypto cards move into Assets; Home keeps one summary card
+  [$('#bal-usdt'), $('#bal-btc')].forEach((el) => { const c = el && el.closest('.rounded-3xl'); if (c) c.style.display = 'none'; });
+  const homeGrid = $('#bal-usdt').closest('.grid');
+  const mini = document.createElement('div');
+  mini.className = `${CARD} p-5 sm:col-span-2 flex flex-col justify-between gap-3`;
+  mini.innerHTML = `
+    <div class="flex items-center justify-between"><span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Crypto Assets</span><span class="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">CRYPTO</span></div>
+    <div><div id="nk-home-total" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white"></div><p id="nk-home-pnl" class="text-xs font-bold mt-1"></p></div>
+    <div class="flex items-center justify-between gap-2"><div id="nk-home-dots" class="flex -space-x-1.5"></div>
+      <button type="button" onclick="navigateTo('assets')" class="px-3.5 py-2 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold transition">View Assets &rarr;</button></div>`;
+  homeGrid.appendChild(mini);
+
+  let assetFilter = 'mine';
+  let assetQuery = '';
+  function renderRing(list, total, animate) {
+    const R = 80, C = 2 * Math.PI * R;
+    let acc = 0;
+    let html = `<circle cx="100" cy="100" r="${R}" fill="none" stroke="currentColor" stroke-opacity=".1" stroke-width="16"/>`;
+    if (total > 0) {
+      list.filter((h) => h.value > 0).forEach((h) => {
+        const frac = h.value / total;
+        const len = Math.max(frac * C - 4, 1);
+        html += `<circle class="nk-seg" cx="100" cy="100" r="${R}" fill="none" stroke="${h.color}" stroke-width="16" data-len="${len}" stroke-dasharray="${animate ? 0 : len} ${C}" style="stroke-dashoffset:${-acc * C}"/>`;
+        acc += frac;
+      });
+    }
+    const svg = $('#nk-ring');
+    svg.innerHTML = html;
+    if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      requestAnimationFrame(() => requestAnimationFrame(() => $$('.nk-seg', svg).forEach((c) => {
+        c.style.transition = 'stroke-dasharray 1s cubic-bezier(.2,.7,.2,1)';
+        c.setAttribute('stroke-dasharray', `${c.dataset.len} ${C}`);
+      })));
+    } else {
+      $$('.nk-seg', svg).forEach((c) => c.setAttribute('stroke-dasharray', `${c.dataset.len} ${C}`));
+    }
+  }
+  function rowHtml(h, i, animate) {
+    const qty = isBalanceHidden ? '••••' : h.qty.toFixed(qtyDec(h.sym));
+    const val = isBalanceHidden ? '••••••' : formatNgn(h.value);
+    const up = h.chg >= 0;
+    return `<button type="button" class="nk-row ${animate ? 'nk-in' : ''}" style="animation-delay:${i * 60}ms" data-sym="${h.sym}">
+      <span class="nk-coin" style="background:${h.color}26;color:${h.color}">${h.glyph}</span>
+      <span class="min-w-0 flex-1 text-left"><span class="block text-sm font-extrabold text-slate-900 dark:text-white truncate">${esc(h.name)} <span class="text-slate-500 dark:text-slate-400 font-bold">${h.sym}</span></span><span class="block text-xs text-slate-500 dark:text-slate-400 tabular-nums">${val}</span></span>
+      <span class="text-right shrink-0"><span class="block text-sm font-extrabold tabular-nums text-slate-900 dark:text-white">${qty}</span><span class="block text-xs font-bold tabular-nums ${up ? 'text-emerald-500' : 'text-rose-500'}">${up ? '+' : ''}${h.chg.toFixed(2)}%</span></span>
+    </button>`;
+  }
+  function renderAssetList(list, animate) {
+    const q = assetQuery.trim().toLowerCase();
+    let rows = list.filter((h) => h.sym !== 'USDC' || h.qty > 0);
+    if (assetFilter === 'mine') rows = rows.filter((h) => h.qty > 0);
+    if (q) rows = rows.filter((h) => (h.name + ' ' + h.sym).toLowerCase().includes(q));
+    rows.sort((a, b) => b.value - a.value);
+    $('#nk-asset-list').innerHTML = rows.length
+      ? rows.map((h, i) => rowHtml(h, i, animate)).join('')
+      : `<div class="text-center py-10 text-sm text-slate-500 dark:text-slate-400">${assetFilter === 'mine' && !q ? 'You do not hold any crypto yet.<br><button type="button" onclick="openTradeTab(\'buy\')" class="mt-3 px-4 py-2 rounded-xl bg-nikofy-green text-white text-xs font-extrabold">Buy your first coin</button>' : 'No assets match your search.'}</div>`;
+  }
+  function refreshAssets(animate) {
+    const list = holdings();
+    const total = list.reduce((a, h) => a + h.value, 0);
+    const pnl = list.reduce((a, h) => a + (h.value * (h.chg / 100)) / (1 + h.chg / 100), 0);
+    const up = pnl >= 0;
+    const pnlTxt = isBalanceHidden ? '••••' : `${up ? '+' : '-'}${formatNgn(Math.abs(pnl))}`;
+    const totalTxt = isBalanceHidden ? '*******' : formatNgn(total);
+    $('#nk-home-total').textContent = totalTxt;
+    const hp = $('#nk-home-pnl');
+    hp.textContent = `24h ${pnlTxt}`;
+    hp.className = 'text-xs font-bold mt-1 ' + (up ? 'text-emerald-500' : 'text-rose-500');
+    $('#nk-home-dots').innerHTML = list.filter((h) => h.qty > 0).slice(0, 5)
+      .map((h) => `<span class="w-7 h-7 rounded-full grid place-items-center text-[11px] font-extrabold text-white ring-2 ring-slate-50 dark:ring-nikofy-darkCard" style="background:${h.color}">${h.glyph}</span>`).join('')
+      || '<span class="text-[11px] text-slate-500 dark:text-slate-400">No crypto yet</span>';
+    $('#nk-total').textContent = totalTxt;
+    $('#nk-eye-total').textContent = isBalanceHidden ? '🙈' : '👁️';
+    const pill = $('#nk-pnl');
+    pill.className = 'nk-pnl' + (up ? '' : ' down');
+    pill.innerHTML = `<span class="${up ? 'text-emerald-500' : 'text-rose-500'}">24h PNL ${pnlTxt} ${up ? '↗' : '↘'}</span>`;
+    renderRing(list, total, animate);
+    renderAssetList(list, animate);
+  }
+  $$('.nk-chip2').forEach((b) => (b.onclick = () => {
+    assetFilter = b.dataset.f;
+    $$('.nk-chip2').forEach((x) => x.classList.toggle('on', x === b));
+    refreshAssets(false);
+  }));
+  $('#nk-asset-q').addEventListener('input', (e) => { assetQuery = e.target.value; refreshAssets(false); });
+  $('#nk-asset-list').addEventListener('click', (e) => {
+    const r = e.target.closest('.nk-row');
+    if (!r) return;
+    openTradeTab('buy');
+    const sel = $('#trade-asset');
+    if (sel && [...sel.options].some((o) => o.value === r.dataset.sym)) { sel.value = r.dataset.sym; updateTradeQuote(); }
+  });
+
+  const _navTo = window.navigateTo;
+  window.navigateTo = function (tab) {
+    _navTo.call(this, tab);
+    if (tab === 'assets') {
+      appState.ui.activeTab = 'home'; // a page refresh lands on Home
+      saveState();
+      refreshAssets(true);
+      window.scrollTo({ top: 0 });
+    }
+  };
+  const _syncA = window.syncAllUI;
+  window.syncAllUI = function () { _syncA.apply(this, arguments); try { refreshAssets(false); paintAvatar(); } catch (e) {} };
+  const _mkt = window.renderMarketChart;
+  window.renderMarketChart = function () { _mkt.apply(this, arguments); try { refreshAssets(false); } catch (e) {} };
+
+  /* ---------- Profile (view only) inside Settings ---------- */
+  const initial = (u) => {
+    const words = String(u.fullName || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length) return (words[0][0] + (words[1] ? words[1][0] : '')).toUpperCase();
+    return String(u.username || '?').replace(/^@+/, '').slice(0, 1).toUpperCase();
+  };
+  const pfCard = document.createElement('div');
+  pfCard.className = `${CARD} p-5 flex items-center justify-between gap-3`;
+  pfCard.innerHTML = `<div class="flex items-center gap-3 min-w-0"><div id="nk-avatar-s" class="w-12 h-12 rounded-full bg-nikofy-green text-white grid place-items-center font-extrabold shrink-0"></div><div class="min-w-0"><h3 class="text-base font-extrabold text-slate-900 dark:text-white">My Profile</h3><p class="text-xs text-slate-500 dark:text-slate-400 truncate">Your personal details (view only)</p></div></div><button type="button" id="nk-open-profile" class="px-4 py-2.5 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold transition shrink-0">View Profile</button>`;
+  $('#view-settings > div').prepend(pfCard);
+  function paintAvatar() { $('#nk-avatar-s').textContent = initial(appState.user); }
+
+  const pm = document.createElement('div');
+  pm.id = 'modal-profile';
+  pm.className = 'hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4';
+  pm.innerHTML = `<div class="bg-white dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-nikofy-green dark:text-emerald-400">My Profile</span><button type="button" onclick="closeModal('modal-profile')" class="text-xs font-bold text-slate-500 hover:text-slate-900 dark:hover:text-white">Close</button></div>
+    <div class="flex items-center gap-3"><div id="nk-avatar" class="w-14 h-14 rounded-full bg-nikofy-green text-white grid place-items-center text-lg font-extrabold shrink-0"></div><div class="min-w-0"><p id="nk-pf-name" class="text-base font-extrabold text-slate-900 dark:text-white truncate"></p><p id="nk-pf-user" class="text-xs text-slate-500 dark:text-slate-400 truncate"></p></div></div>
+    <div id="nk-pf-rows" class="bg-slate-50 dark:bg-nikofy-darkBg border border-slate-200 dark:border-nikofy-darkBorder rounded-2xl divide-y divide-slate-200 dark:divide-nikofy-darkBorder text-xs"></div>
+    <p class="text-[11px] text-slate-500 dark:text-slate-400">🔒 These details cannot be changed in the app. To correct them, email <a class="font-bold text-nikofy-green dark:text-emerald-400" href="mailto:support@nikofy.ng">support@nikofy.ng</a>.</p>
+  </div>`;
+  document.body.appendChild(pm);
+  pm.addEventListener('click', (e) => { if (e.target === pm) closeModal('modal-profile'); });
+
+  const fmtDate = (v, tz) => { const d = new Date(v); return v && !isNaN(d) ? d.toLocaleDateString('en-NG', { dateStyle: 'long', timeZone: tz || 'UTC' }) : '—'; };
+  function fillProfile(u) {
+    const handle = u.username ? '@' + String(u.username).replace(/^@+/, '') : '';
+    const tier = (KYC_LIMITS[u.kycTier] || {}).name || u.kycTier || '';
+    const rows = [
+      ['Full legal name', u.fullName],
+      ['Username', handle],
+      ['Email', u.email],
+      ['Phone', u.phone],
+      ['Date of birth', u.dateOfBirth ? fmtDate(u.dateOfBirth) : ''],
+      ['Location', [u.city, u.state, u.country].filter(Boolean).join(', ')],
+      ['Verification', [tier, u.kycStatus].filter(Boolean).join(' • ')],
+      ['Member since', u.createdAt ? fmtDate(u.createdAt, 'Africa/Lagos') : ''],
+    ];
+    $('#nk-avatar').textContent = initial(u);
+    $('#nk-pf-name').textContent = u.fullName || handle;
+    $('#nk-pf-user').textContent = handle;
+    $('#nk-pf-rows').innerHTML = rows.map(([k, v]) => `<div class="flex justify-between gap-4 px-4 py-3"><span class="text-slate-500 dark:text-slate-400 shrink-0">${k}</span><span class="font-semibold text-slate-900 dark:text-white text-right break-all">${v ? esc(v) : '—'}</span></div>`).join('');
+  }
+  $('#nk-open-profile').onclick = async () => {
+    fillProfile(appState.user);
+    pm.classList.remove('hidden');
+    const d = await api('/api/me').catch(() => ({}));
+    if (d && d.ok && d.user) fillProfile(d.user);
+  };
+
   /* ---------- hide developer / demo parts from customers ---------- */
   ['nikofy-api-status', 'bill-api-diagnostic', 'bills-api-badge', 'bill-variations-status'].forEach((id) => {
     const el = document.getElementById(id);
