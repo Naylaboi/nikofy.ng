@@ -75,11 +75,15 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 0.55rem 0.8rem;
-      font-size: 0.85rem;
-      font-weight: 600;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      font-size: 1.15rem;
       cursor: pointer;
+      transition: transform 0.2s ease;
     }
+    .theme-btn:active { transform: scale(0.92) rotate(15deg); }
 
     .menu-btn {
       width: 44px;
@@ -337,7 +341,7 @@
     </a>
 
     <div class="header-controls">
-      <button class="theme-btn" id="themeToggle" type="button">Light / Dark</button>
+      <button class="theme-btn" id="themeToggle" type="button" aria-label="Switch light or dark theme"><span id="themeIcon" aria-hidden="true">☀️</span></button>
       <button class="menu-btn" id="menuToggle" type="button" aria-label="Open menu">
         <span></span>
         <span></span>
@@ -538,9 +542,16 @@
       root.setAttribute('data-theme', 'light');
     }
 
+    const themeIcon = document.getElementById('themeIcon');
+    const syncThemeIcon = () => {
+      themeIcon.textContent = root.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙';
+    };
+    syncThemeIcon();
+
     themeToggle.addEventListener('click', () => {
       const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       root.setAttribute('data-theme', next);
+      syncThemeIcon();
     });
 
     menuToggle.addEventListener('click', (e) => {
