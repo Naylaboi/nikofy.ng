@@ -426,10 +426,6 @@ function toSafeMinor(amount, scale) {
   return minor;
 }
 
-/**
- * Creates an in-app notification at the exact time the event succeeds.
- * Intentionally does NOT send emails.
- */
 async function createNotification(
   dbOrClient,
   { userId, category, title, message, reference = null, meta = null, occurredAt = new Date() }
@@ -471,7 +467,7 @@ async function setWalletBalanceMinor(client, userId, asset, deltaMinor) {
     return { rowCount: 0, rows: [] };
   }
 
-  const res = await client.query(
+  return client.query(
     `UPDATE wallets
      SET balance_minor = COALESCE(balance_minor, minor_unit, 0) + $1,
          minor_unit = COALESCE(balance_minor, minor_unit, 0) + $1,
@@ -482,7 +478,6 @@ async function setWalletBalanceMinor(client, userId, asset, deltaMinor) {
      RETURNING balance_minor`,
     [delta, userId, cleanAsset]
   );
-  return res;
 }
 
 async function getUserWallets(client, userId) {
@@ -960,7 +955,6 @@ async function handleVerifyOtp(req, res) {
       return res.status(400).json({ ok: false, error: 'Invalid or expired 6-digit OTP code.' });
     }
 
-    // A sign-in code only counts if the password was checked first (closes the code-only login route)
     if (!otpRows[0].signup_json && !otpRows[0].pw_verified) {
       await client.query('ROLLBACK');
       return res.status(403).json({ ok: false, error: 'Please sign in with your email and password first.' });
@@ -1049,7 +1043,7 @@ async function handleVerifyOtp(req, res) {
           to: user.email,
           from: process.env.SENDGRID_FROM_EMAIL,
           subject: `Welcome to Nikofy.ng, ${first}!`,
-          text: `Hi ${first}, welcome to Nikofy.ng (@${user.username}). Next steps: set your 4-digit transaction passcode, enable Google Authenticator 2FA, and complete KYC to unlock higher limits. Need help? Email ${process.env.SENDGRID_FROM_EMAIL.includes('@') ? 'support@nikofy.ng' : 'support'}.`,
+          text: `Hi ${first}, welcome to Nikofy.ng (@${user.username}). Next steps: set your 4-digit transaction passcode, enable Google Authenticator 2FA, and complete KYC to unlock higher limits. Need help? Email support@nikofy.ng.`,
           html: `<div style="font-family:Arial,sans-serif;max-width:520px"><h2 style="color:#064E3B">Welcome to Nikofy.ng, ${first}!</h2><p>Your account <strong>@${user.username}</strong> is ready. Fast, secure and smart: gaming top-ups, data and bills, crypto, gift cards and free P2P transfers in one place.</p><p><strong>Get started:</strong></p><ol><li>Set your 4-digit transaction passcode</li><li>Enable Google Authenticator 2FA</li><li>Complete KYC to unlock higher limits</li></ol><p>Need help? Email <a href="mailto:support@nikofy.ng">support@nikofy.ng</a>.</p></div>`,
         })
         .catch((e) => console.error('Welcome email error:', e));
@@ -1081,7 +1075,6 @@ async function handleVerifyOtp(req, res) {
   }
 }
 
-// Sign-in step 1: check the password, then email the 6-digit code
 async function handleLoginInitiate(req, res) {
   const identifier = String(req.body?.identifier || req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
@@ -1136,15 +1129,11 @@ app.post('/api/auth/login/verify-otp', handleVerifyOtp);
 app.post('/api/auth/otp/send', handleSendOtp);
 app.post('/api/auth/otp/verify', handleVerifyOtp);
 
-// ----------------------------------------------------------------------------
-// FORGOT PASSWORD: 6-digit email code, then set a new password
-// ----------------------------------------------------------------------------
 app.post('/api/auth/password/forgot', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   if (!email || !email.includes('@')) {
     return res.status(400).json({ ok: false, error: 'Enter a valid email address.' });
   }
-  // Same answer whether or not the account exists, so nobody can probe which emails are registered.
   const generic = { ok: true, message: 'If an account exists for that email, a 6-digit code has been sent.' };
   try {
     const { rows } = await pool.query(`SELECT id, full_name, username FROM users WHERE LOWER(email) = $1 LIMIT 1`, [email]);
@@ -1155,7 +1144,7 @@ app.post('/api/auth/password/forgot', async (req, res) => {
        WHERE email = $1 AND purpose = 'PWRESET' AND created_at > NOW() - INTERVAL '1 hour'`,
       [email]
     );
-    if (recent[0].n >= 3) return res.json(generic); // stops email flooding
+    if (recent[0].n >= 3) return res.json(generic);
 
     const code = String(crypto.randomInt(100000, 1000000));
     await pool.query(`UPDATE email_otps SET used = TRUE WHERE email = $1 AND purpose = 'PWRESET' AND used = FALSE`, [email]);
@@ -1642,11 +1631,9 @@ async function handleTradeExecute(req, res) {
   }
 }
 
-// Primary + alias for frontend compatibility
 app.post('/api/trade/execute', authRequired, handleTradeExecute);
 app.post('/api/trade/crypto', authRequired, handleTradeExecute);
 
-// Paystack NGN Deposit Verification
 app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authRequired, async (req, res) => {
   const reference = String(req.body?.reference || '').trim();
   const amountNgn = Number(req.body?.amountNgn || 0);
@@ -1711,7 +1698,6 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
   }
 });
 
-// P2P Recipient Lookup
 app.get('/api/p2p/lookup', authRequired, async (req, res) => {
   const q = String(req.query?.username || req.query?.recipient || req.query?.q || '')
     .trim()
@@ -1741,7 +1727,6 @@ app.get('/api/p2p/lookup', authRequired, async (req, res) => {
   }
 });
 
-// P2P Transfer
 async function handleP2pTransfer(req, res) {
   const recipientQuery = String(req.body?.recipientUsername || req.body?.recipient || req.body?.username || '')
     .trim()
@@ -1901,11 +1886,9 @@ async function handleP2pTransfer(req, res) {
   }
 }
 
-// Primary + alias for frontend compatibility
 app.post('/api/p2p/transfer', authRequired, handleP2pTransfer);
 app.post('/api/p2p/send', authRequired, handleP2pTransfer);
 
-// Bank Resolve & NGN Withdrawal
 app.get('/api/bank/resolve', authRequired, async (req, res) => {
   const accountNumber = String(req.query?.account_number || '').replace(/\D/g, '').slice(0, 10);
   const bankCode = String(req.query?.bank_code || '').trim();
@@ -1950,9 +1933,7 @@ async function handleNgnWithdrawal(req, res) {
     accountNumber,
     accountName,
     amountNgn,
-    feeNgn,
     amountKobo,
-    feeKobo,
     passcode,
     totpCode,
     code,
@@ -2053,7 +2034,6 @@ async function handleNgnWithdrawal(req, res) {
 
 app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw', '/api/withdrawals/bank', '/api/bank/withdraw'], authRequired, handleNgnWithdrawal);
 
-// External Crypto Deposit Address
 async function handleExternalDepositAddress(req, res) {
   const asset = String(req.body?.asset || 'USDT').toUpperCase();
   const network = String(req.body?.network || 'TRC20').toUpperCase();
@@ -2067,7 +2047,6 @@ async function handleExternalDepositAddress(req, res) {
   return res.json({ ok: true, asset, network, address, reference: makeRef('ADDR') });
 }
 
-// Primary + alias for frontend compatibility
 app.post('/api/crypto/external/address', authRequired, handleExternalDepositAddress);
 app.post('/api/crypto/external/deposit-address', authRequired, handleExternalDepositAddress);
 
@@ -2276,7 +2255,6 @@ app.post('/api/gift-cards/submit', authRequired, async (req, res) => {
   }
 });
 
-// GSUBZ Gaming Top-Up
 async function dispatchLiveGamingTopup({ gameCode, packCode, playerId, serverId, ref }) {
   const apiUrl = String(process.env.GAMING_API_URL || 'https://api.gsubz.com').replace(/\/$/, '');
   const apiKey = String(process.env.GAMING_API_KEY || '').trim();
@@ -2310,7 +2288,6 @@ async function dispatchLiveGamingTopup({ gameCode, packCode, playerId, serverId,
   };
 }
 
-// Official gaming pack prices (NGN). The server charges THESE prices, never the amount the app sends.
 const GAME_PACK_PRICES = {
   'codm-30-cp': 680, 'codm-80-cp': 1680, 'codm-420-cp': 8250, 'codm-880-cp': 16510, 'codm-2400-cp': 41010, 'codm-5000-cp': 82520,
   'ff-100-dia': 1590, 'ff-210-dia': 3180, 'ff-530-dia': 7940, 'ff-1080-dia': 15870, 'ff-2200-dia': 31730,
@@ -2321,7 +2298,7 @@ const GAME_PACK_PRICES = {
 };
 
 app.post('/api/gaming/topup', authRequired, async (req, res) => {
-  const { gameCode, packCode, packName, playerId, serverId, baseNgn, totalNgn, passcode } = req.body || {};
+  const { gameCode, packCode, packName, playerId, serverId, passcode } = req.body || {};
   const listedPrice = GAME_PACK_PRICES[String(packCode || '')];
   if (!listedPrice) {
     return res.status(400).json({ ok: false, error: 'This gaming pack is not available. Please refresh and try again.' });
@@ -2413,20 +2390,14 @@ app.post('/api/webhooks/gsubz', async (req, res) => {
 });
 
 // ============================================================================
-// SALES & ADMIN CONSOLE (READ-ONLY SUPPORT + FREEZE ONLY — NO FUND ACCESS)
+// SALES & ADMIN CONSOLE (STANDALONE PASSCODE GATE — NO APP.HTML ACCOUNT REQUIRED)
 // ============================================================================
 const SALES_ADMIN_PASSCODE = process.env.SALES_ADMIN_PASSCODE || '';
 const ADMIN_GATE_SECRET = process.env.ADMIN_GATE_SECRET || JWT_SECRET;
-// Only these accounts can open the admin console (set ADMIN_EMAILS in Render, comma separated)
-// Tolerates ADMIN_EMAIL (singular), spaces, semicolons, quotes and brackets around the addresses
-const ADMIN_EMAILS = String(process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || '')
-  .split(/[,;\s]+/)
-  .map((e) => e.trim().replace(/^["'\[]+|["'\]]+$/g, '').toLowerCase())
-  .filter(Boolean);
-console.log(`Admin console: ${ADMIN_EMAILS.length} admin account(s) configured.`);
-const isAdminEmail = (email) => ADMIN_EMAILS.includes(String(email || '').toLowerCase());
 const GIFT_CARD_MARGIN_PCT = Math.max(0, Number(process.env.GIFT_CARD_MARGIN_PCT || 0));
 const WITHDRAWAL_FEE_NGN = 30;
+
+const ADMIN_FAIL_MAP = new Map();
 
 function safeEqualPasscode(a, b) {
   const bufA = Buffer.from(String(a || ''), 'utf8');
@@ -2461,48 +2432,30 @@ function ledgerNgnValueSql(alias = 'l') {
   `;
 }
 
-app.post('/api/admin/unlock', authRequired, async (req, res) => {
+app.post('/api/admin/unlock', async (req, res) => {
   try {
-    if (!process.env.JWT_SECRET && !process.env.ADMIN_GATE_SECRET) {
-      return res.status(503).json({ ok: false, error: 'Admin console is disabled until JWT_SECRET is set on the server.' });
-    }
-    const { rows } = await pool.query(
-      `SELECT id, email, username, admin_failed, admin_locked_until FROM users WHERE id = $1`,
-      [req.userId]
-    );
-    if (!rows.length) {
-      return res.status(404).json({ ok: false, error: 'User not found.' });
-    }
-    const me = rows[0];
-    if (!isAdminEmail(me.email)) {
-      console.warn(
-        ADMIN_EMAILS.length
-          ? `Admin unlock refused: ${me.email} is not one of the ${ADMIN_EMAILS.length} configured admin email(s).`
-          : 'Admin unlock refused: ADMIN_EMAILS is not set on the server.'
-      );
-      return res.status(403).json({ ok: false, error: 'This account does not have admin access.' });
-    }
-    if (me.admin_locked_until && new Date(me.admin_locked_until) > new Date()) {
+    const clientIp = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
+    const lockRec = ADMIN_FAIL_MAP.get(clientIp);
+    if (lockRec && lockRec.lockedUntil && lockRec.lockedUntil > Date.now()) {
       return res.status(429).json({ ok: false, error: 'Too many wrong passwords. Try again in 15 minutes.' });
     }
 
     const { passcode } = req.body || {};
     if (!SALES_ADMIN_PASSCODE || !safeEqualPasscode(passcode, SALES_ADMIN_PASSCODE)) {
-      const n = Number(me.admin_failed || 0) + 1;
-      await pool.query(`UPDATE users SET admin_failed = $1, admin_locked_until = $2 WHERE id = $3`, [
-        n >= 5 ? 0 : n,
-        n >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null,
-        me.id,
-      ]);
+      const fails = (lockRec?.fails || 0) + 1;
+      ADMIN_FAIL_MAP.set(
+        clientIp,
+        fails >= 5
+          ? { fails: 0, lockedUntil: Date.now() + 15 * 60 * 1000 }
+          : { fails, lockedUntil: 0 }
+      );
       return res.status(403).json({ ok: false, error: 'Invalid Sales department password.' });
     }
-    await pool.query(`UPDATE users SET admin_failed = 0, admin_locked_until = NULL WHERE id = $1`, [me.id]);
+
+    ADMIN_FAIL_MAP.delete(clientIp);
 
     const adminToken = jwt.sign(
       {
-        userId: rows[0].id,
-        email: rows[0].email,
-        username: rows[0].username,
         dept: 'SALES_ADMIN',
         scope: 'READ_AND_FREEZE_ONLY',
       },
@@ -2529,7 +2482,7 @@ function requireSalesAdmin(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, ADMIN_GATE_SECRET);
-    if (decoded.dept !== 'SALES_ADMIN' || decoded.scope !== 'READ_AND_FREEZE_ONLY' || !isAdminEmail(decoded.email)) {
+    if (decoded.dept !== 'SALES_ADMIN' || decoded.scope !== 'READ_AND_FREEZE_ONLY') {
       return res.status(403).json({ ok: false, error: 'Forbidden.' });
     }
     req.salesAdmin = decoded;
@@ -2539,7 +2492,7 @@ function requireSalesAdmin(req, res, next) {
   }
 }
 
-app.get('/api/admin/overview', authRequired, requireSalesAdmin, async (req, res) => {
+app.get('/api/admin/overview', requireSalesAdmin, async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT id, email, phone, username, kyc_tier, kyc_status, account_status
@@ -2560,7 +2513,7 @@ app.get('/api/admin/overview', authRequired, requireSalesAdmin, async (req, res)
 
     return res.json({
       ok: true,
-      admin: { email: req.salesAdmin.email, username: req.salesAdmin.username },
+      admin: { dept: req.salesAdmin.dept, scope: req.salesAdmin.scope },
       stats: {
         totalUsers: users.length,
         frozenUsers: users.filter((u) => u.frozen).length,
@@ -2574,7 +2527,7 @@ app.get('/api/admin/overview', authRequired, requireSalesAdmin, async (req, res)
   }
 });
 
-app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res) => {
+app.get('/api/admin/analytics', requireSalesAdmin, async (req, res) => {
   try {
     const rawDate = String(req.query?.date || '').trim();
     const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
@@ -2723,7 +2676,6 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
   }
 });
 
-// Fee income per ledger row, matching the fees the server really charges
 function feeProfitSql(alias = 'l') {
   const t = `UPPER(TRIM(COALESCE(${alias}.entry_type, '')))`;
   return `CASE
@@ -2733,7 +2685,7 @@ function feeProfitSql(alias = 'l') {
     ELSE 0 END`;
 }
 
-app.get('/api/admin/earnings', authRequired, requireSalesAdmin, async (req, res) => {
+app.get('/api/admin/earnings', requireSalesAdmin, async (req, res) => {
   try {
     const t = `UPPER(TRIM(COALESCE(l.entry_type, '')))`;
     const sum = async (since) => {
@@ -2762,7 +2714,7 @@ app.get('/api/admin/earnings', authRequired, requireSalesAdmin, async (req, res)
   }
 });
 
-app.get('/api/admin/ledger/daily', authRequired, requireSalesAdmin, async (req, res) => {
+app.get('/api/admin/ledger/daily', requireSalesAdmin, async (req, res) => {
   const ok = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
   const to = ok(req.query?.to) ? String(req.query.to) : today;
@@ -2793,7 +2745,7 @@ app.get('/api/admin/ledger/daily', authRequired, requireSalesAdmin, async (req, 
   }
 });
 
-app.get('/api/admin/invoices/lookup', authRequired, requireSalesAdmin, async (req, res) => {
+app.get('/api/admin/invoices/lookup', requireSalesAdmin, async (req, res) => {
   const ref = String(req.query?.ref || '').trim().slice(0, 64);
   if (!ref) return res.status(400).json({ ok: false, error: 'Enter an invoice or reference number.' });
   const build = (cond) => `
@@ -2827,7 +2779,7 @@ app.get('/api/admin/invoices/lookup', authRequired, requireSalesAdmin, async (re
   }
 });
 
-app.get('/api/admin/users/:id/inspect', authRequired, requireSalesAdmin, async (req, res) => {
+app.get('/api/admin/users/:id/inspect', requireSalesAdmin, async (req, res) => {
   const userId = Number(req.params.id);
   if (!Number.isInteger(userId) || userId <= 0) {
     return res.status(400).json({ ok: false, error: 'Valid user ID required.' });
@@ -2906,7 +2858,7 @@ app.get('/api/admin/users/:id/inspect', authRequired, requireSalesAdmin, async (
   }
 });
 
-app.patch('/api/admin/users/:id/freeze', authRequired, requireSalesAdmin, async (req, res) => {
+app.patch('/api/admin/users/:id/freeze', requireSalesAdmin, async (req, res) => {
   const userId = Number(req.params.id);
   const frozen = Boolean(req.body?.frozen);
   if (!Number.isInteger(userId) || userId <= 0) {
