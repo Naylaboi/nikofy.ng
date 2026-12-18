@@ -208,6 +208,8 @@ async function initDatabase() {
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS pw_verified BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_failed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_locked_until TIMESTAMPTZ;
 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(160);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(80);
@@ -1958,7 +1960,7 @@ async function handleNgnWithdrawal(req, res) {
   } = req.body || {};
   const finalTotp = totpCode || code || totp || '';
   const amtMinor = amountKobo !== undefined ? Number(amountKobo) : Math.round(Number(amountNgn || 0) * 100);
-  const feeMinor = feeKobo !== undefined ? Number(feeKobo) : Math.round(Number(feeNgn ?? 30) * 100);
+  const feeMinor = 3000; // fixed ₦30: the app can no longer choose (or skip) the fee
   const totalMinor = amtMinor + feeMinor;
 
   if (
@@ -2415,6 +2417,11 @@ app.post('/api/webhooks/gsubz', async (req, res) => {
 // ============================================================================
 const SALES_ADMIN_PASSCODE = process.env.SALES_ADMIN_PASSCODE || '';
 const ADMIN_GATE_SECRET = process.env.ADMIN_GATE_SECRET || JWT_SECRET;
+// Only these accounts can open the admin console (set ADMIN_EMAILS in Render, comma separated)
+const ADMIN_EMAILS = String(process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+const isAdminEmail = (email) => ADMIN_EMAILS.includes(String(email || '').toLowerCase());
+const GIFT_CARD_MARGIN_PCT = Math.max(0, Number(process.env.GIFT_CARD_MARGIN_PCT || 0));
+const WITHDRAWAL_FEE_NGN = 30;
 
 function safeEqualPasscode(a, b) {
   const bufA = Buffer.from(String(a || ''), 'utf8');
@@ -2451,15 +2458,35 @@ function ledgerNgnValueSql(alias = 'l') {
 
 app.post('/api/admin/unlock', authRequired, async (req, res) => {
   try {
-    const { passcode } = req.body || {};
-    if (!SALES_ADMIN_PASSCODE || !safeEqualPasscode(passcode, SALES_ADMIN_PASSCODE)) {
-      return res.status(403).json({ ok: false, error: 'Invalid Sales department password.' });
+    if (!process.env.JWT_SECRET && !process.env.ADMIN_GATE_SECRET) {
+      return res.status(503).json({ ok: false, error: 'Admin console is disabled until JWT_SECRET is set on the server.' });
     }
-
-    const { rows } = await pool.query(`SELECT id, email, username FROM users WHERE id = $1`, [req.userId]);
+    const { rows } = await pool.query(
+      `SELECT id, email, username, admin_failed, admin_locked_until FROM users WHERE id = $1`,
+      [req.userId]
+    );
     if (!rows.length) {
       return res.status(404).json({ ok: false, error: 'User not found.' });
     }
+    const me = rows[0];
+    if (!isAdminEmail(me.email)) {
+      return res.status(403).json({ ok: false, error: 'This account does not have admin access.' });
+    }
+    if (me.admin_locked_until && new Date(me.admin_locked_until) > new Date()) {
+      return res.status(429).json({ ok: false, error: 'Too many wrong passwords. Try again in 15 minutes.' });
+    }
+
+    const { passcode } = req.body || {};
+    if (!SALES_ADMIN_PASSCODE || !safeEqualPasscode(passcode, SALES_ADMIN_PASSCODE)) {
+      const n = Number(me.admin_failed || 0) + 1;
+      await pool.query(`UPDATE users SET admin_failed = $1, admin_locked_until = $2 WHERE id = $3`, [
+        n >= 5 ? 0 : n,
+        n >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null,
+        me.id,
+      ]);
+      return res.status(403).json({ ok: false, error: 'Invalid Sales department password.' });
+    }
+    await pool.query(`UPDATE users SET admin_failed = 0, admin_locked_until = NULL WHERE id = $1`, [me.id]);
 
     const adminToken = jwt.sign(
       {
@@ -2492,7 +2519,7 @@ function requireSalesAdmin(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, ADMIN_GATE_SECRET);
-    if (decoded.dept !== 'SALES_ADMIN' || decoded.scope !== 'READ_AND_FREEZE_ONLY') {
+    if (decoded.dept !== 'SALES_ADMIN' || decoded.scope !== 'READ_AND_FREEZE_ONLY' || !isAdminEmail(decoded.email)) {
       return res.status(403).json({ ok: false, error: 'Forbidden.' });
     }
     req.salesAdmin = decoded;
@@ -2557,7 +2584,7 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
           COALESCE(SUM(${valExpr}), 0) AS ledger_total_ngn,
           COALESCE(SUM(CASE WHEN ${typeExpr} IN ${tradeTypes} THEN ${valExpr} ELSE 0 END), 0) AS crypto_trade_ngn,
           COALESCE(SUM(CASE WHEN ${typeExpr} IN ${otherActivityTypes} THEN ${valExpr} ELSE 0 END), 0) AS other_activity_ngn,
-          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${depositTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_deposits_ngn,
+  COALESCE(SUM(CASE WHEN ${typeExpr} IN ${depositTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_deposits_ngn,
           COALESCE(SUM(CASE WHEN ${typeExpr} IN ${withdrawTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_withdrawals_ngn,
           COUNT(*)::int AS ledger_tx_count
         FROM ledger_entries l
@@ -2683,6 +2710,110 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
   } catch (err) {
     console.error('/api/admin/analytics error:', err);
     return res.status(500).json({ ok: false, error: `Failed to load volume analytics: ${err.message}` });
+  }
+});
+
+// Fee income per ledger row, matching the fees the server really charges
+function feeProfitSql(alias = 'l') {
+  const t = `UPPER(TRIM(COALESCE(${alias}.entry_type, '')))`;
+  return `CASE
+    WHEN ${t} = 'BUY_CRYPTO' THEN 0.005 * ABS(COALESCE(${alias}.numeric_ngn, 0))
+    WHEN ${t} = 'SELL_CRYPTO' THEN ABS(COALESCE(${alias}.numeric_ngn, 0)) * 0.005 / 0.995
+    WHEN ${t} = 'NGN_WITHDRAW' THEN ${WITHDRAWAL_FEE_NGN}
+    ELSE 0 END`;
+}
+
+app.get('/api/admin/earnings', authRequired, requireSalesAdmin, async (req, res) => {
+  try {
+    const t = `UPPER(TRIM(COALESCE(l.entry_type, '')))`;
+    const sum = async (since) => {
+      const { rows } = await pool.query(`
+        SELECT
+          COALESCE(SUM(CASE WHEN ${t} IN ('BUY_CRYPTO', 'SELL_CRYPTO') THEN ${feeProfitSql('l')} ELSE 0 END), 0) AS crypto,
+          COALESCE(SUM(CASE WHEN ${t} = 'NGN_WITHDRAW' THEN ${feeProfitSql('l')} ELSE 0 END), 0) AS wdr
+        FROM ledger_entries l ${since ? `WHERE l.created_at >= ${since}` : ''}`);
+      const g = await pool.query(
+        `SELECT COALESCE(SUM(estimated_payout_ngn), 0) AS vol FROM gift_card_submissions ${since ? `WHERE created_at >= ${since}` : ''}`
+      );
+      const crypto = Number(rows[0].crypto);
+      const wdr = Number(rows[0].wdr);
+      const gc = (Number(g.rows[0].vol) * GIFT_CARD_MARGIN_PCT) / 100;
+      return { gift_card_profit_ngn: gc, crypto_fee_ngn: crypto, withdrawal_fee_ngn: wdr, total_profit_ngn: gc + crypto + wdr };
+    };
+    return res.json({
+      ok: true,
+      overall: await sum(null),
+      rolling24h: await sum(`NOW() - INTERVAL '24 hours'`),
+      giftCardMarginPct: GIFT_CARD_MARGIN_PCT,
+    });
+  } catch (err) {
+    console.error('/api/admin/earnings error:', err);
+    return res.status(500).json({ ok: false, error: 'Failed to load earnings.' });
+  }
+});
+
+app.get('/api/admin/ledger/daily', authRequired, requireSalesAdmin, async (req, res) => {
+  const ok = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+  const to = ok(req.query?.to) ? String(req.query.to) : today;
+  const from = ok(req.query?.from) ? String(req.query.from) : '2024-01-01';
+  try {
+    const { rows } = await pool.query(
+      `WITH ev AS (
+         SELECT ((l.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Africa/Lagos')::date AS day,
+                ${ledgerNgnValueSql('l')} AS vol,
+                ${feeProfitSql('l')} AS profit
+         FROM ledger_entries l
+         UNION ALL
+         SELECT ((g.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Africa/Lagos')::date,
+                COALESCE(g.estimated_payout_ngn, 0),
+                COALESCE(g.estimated_payout_ngn, 0) * $3::numeric / 100.0
+         FROM gift_card_submissions g
+       )
+       SELECT day::text AS date, COUNT(*)::int AS count,
+              COALESCE(SUM(vol), 0) AS volume_ngn, COALESCE(SUM(profit), 0) AS net_profit_ngn
+       FROM ev WHERE day BETWEEN $1::date AND $2::date
+       GROUP BY day ORDER BY day DESC`,
+      [from, to, GIFT_CARD_MARGIN_PCT]
+    );
+    return res.json({ ok: true, rows });
+  } catch (err) {
+    console.error('/api/admin/ledger/daily error:', err);
+    return res.status(500).json({ ok: false, error: 'Failed to load the daily ledger.' });
+  }
+});
+
+app.get('/api/admin/invoices/lookup', authRequired, requireSalesAdmin, async (req, res) => {
+  const ref = String(req.query?.ref || '').trim().slice(0, 64);
+  if (!ref) return res.status(400).json({ ok: false, error: 'Enter an invoice or reference number.' });
+  const build = (cond) => `
+    SELECT l.reference, l.entry_type, l.title, l.subtitle, l.amount_text, l.numeric_ngn, l.status, l.created_at,
+           u.id AS uid, u.username, u.email, u.phone, u.full_name, u.kyc_tier
+    FROM ledger_entries l JOIN users u ON u.id = l.user_id WHERE ${cond('l')}
+    UNION ALL
+    SELECT g.reference, 'GIFT_CARD', 'Gift Card: ' || g.brand_name, g.card_type || ' · ' || g.currency || ' ' || g.face_value,
+           '₦' || TO_CHAR(g.estimated_payout_ngn, 'FM999,999,990.00'), g.estimated_payout_ngn, g.status, g.created_at,
+           u.id, u.username, u.email, u.phone, u.full_name, u.kyc_tier
+    FROM gift_card_submissions g JOIN users u ON u.id = g.user_id WHERE ${cond('g')}
+    ORDER BY created_at DESC LIMIT 1`;
+  try {
+    let { rows } = await pool.query(build((a) => `LOWER(${a}.reference) = LOWER($1)`), [ref]);
+    if (!rows.length) {
+      rows = (await pool.query(build((a) => `${a}.reference ILIKE $1`), [`%${ref.replace(/[%_\\]/g, '')}%`])).rows;
+    }
+    if (!rows.length) return res.status(404).json({ ok: false, error: 'No transaction found for that reference.' });
+    const r = rows[0];
+    return res.json({
+      ok: true,
+      transaction: {
+        reference: r.reference, type: r.entry_type, title: r.title, subtitle: r.subtitle,
+        amount_text: r.amount_text, numeric_ngn: r.numeric_ngn, status: r.status, created_at: r.created_at,
+      },
+      user: { id: r.uid, username: r.username, email: r.email, phone: r.phone, fullName: r.full_name, kycTier: r.kyc_tier },
+    });
+  } catch (err) {
+    console.error('/api/admin/invoices/lookup error:', err);
+    return res.status(500).json({ ok: false, error: 'Invoice lookup failed.' });
   }
 });
 
