@@ -1,4 +1,4 @@
-/* Nikofy admin design upgrades: load AFTER the main script in admin.html. Your logic is untouched. */
+/* Nikofy admin design upgrades: load AFTER the main script in admin.html. Standalone passcode mode. */
 (function () {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
@@ -82,7 +82,10 @@
   const KEY = 'nikofy_admin_theme';
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch (e) {}
-  if (!saved) { const a = getSavedAppState(); saved = a && a.theme; }
+  if (!saved && typeof getSavedAppState === 'function') {
+    const a = getSavedAppState();
+    saved = a && a.theme;
+  }
   root.classList.toggle('dark', saved !== 'light');
 
   const header = $('header');
@@ -106,22 +109,11 @@
   paint();
   header.lastElementChild.appendChild(tb);
 
-  /* ---------- sign-in gate icon ---------- */
+  /* ---------- standalone passcode gate ---------- */
   const gate = $('#admin-passcode-gate');
-  gate.insertAdjacentHTML('afterbegin', '<div class="nk-lock" aria-hidden="true">🔐</div>');
-  // show which account is signed in, so you can see which email must be an approved admin
-  gate.insertAdjacentHTML('beforeend', '<p id="nk-whoami" class="nk-who hidden"></p>');
-  if (getSavedToken()) {
-    fetch(`${API_BASE_URL}/api/me`, { headers: baseAuthHeaders() })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d && d.ok && d.user) {
-          const w = $('#nk-whoami');
-          w.textContent = `Signed in as ${d.user.email}. Only approved admin accounts can unlock this console.`;
-          w.classList.remove('hidden');
-        }
-      })
-      .catch(() => {});
+  if (gate) {
+    gate.insertAdjacentHTML('afterbegin', '<div class="nk-lock" aria-hidden="true">🔐</div>');
+    gate.insertAdjacentHTML('beforeend', '<p class="nk-who">Standalone passcode mode — no app.html account login required.</p>');
   }
 
   /* ---------- toasts instead of browser alert() ---------- */
@@ -138,41 +130,48 @@
 
   /* ---------- refresh button spinner ---------- */
   const _load = window.loadAdminDashboard;
-  window.loadAdminDashboard = async function () {
-    const b = $('#btn-refresh-admin');
-    b.classList.add('nk-spin');
-    try { return await _load.apply(this, arguments); }
-    finally { b.classList.remove('nk-spin'); }
-  };
+  if (typeof _load === 'function') {
+    window.loadAdminDashboard = async function () {
+      const b = $('#btn-refresh-admin');
+      if (b) b.classList.add('nk-spin');
+      try { return await _load.apply(this, arguments); }
+      finally { if (b) b.classList.remove('nk-spin'); }
+    };
+  }
 
   /* ---------- user rows: avatar + status chip ---------- */
   const _ru = window.renderAdminUsers;
-  window.renderAdminUsers = function () {
-    _ru.apply(this, arguments);
-    $$('#admin-users-list > div').forEach((row) => {
-      const info = row.firstElementChild;
-      const nameEl = info && info.querySelector('.font-bold');
-      const btn = row.querySelector('button');
-      if (!nameEl || !btn) return;
-      const label = ((nameEl.childNodes[0] && nameEl.childNodes[0].textContent) || '?').trim();
-      const frozen = /unfreeze/i.test(btn.textContent);
-      const av = document.createElement('div');
-      av.className = 'nk-av';
-      av.textContent = (label[0] || '?').toUpperCase();
-      const chip = document.createElement('span');
-      chip.className = 'nk-chip ' + (frozen ? 'bad' : 'ok');
-      chip.textContent = frozen ? 'Frozen' : 'Active';
-      row.insertBefore(av, info);
-      nameEl.appendChild(chip);
-    });
-  };
-  renderAdminUsers();
+  if (typeof _ru === 'function') {
+    window.renderAdminUsers = function () {
+      _ru.apply(this, arguments);
+      $$('#admin-users-list > div').forEach((row) => {
+        const info = row.firstElementChild;
+        const nameEl = info && info.querySelector('.font-bold');
+        const btn = row.querySelector('button');
+        if (!nameEl || !btn) return;
+        const label = ((nameEl.childNodes[0] && nameEl.childNodes[0].textContent) || '?').trim();
+        const frozen = /unfreeze/i.test(btn.textContent);
+        const av = document.createElement('div');
+        av.className = 'nk-av';
+        av.textContent = (label[0] || '?').toUpperCase();
+        const chip = document.createElement('span');
+        chip.className = 'nk-chip ' + (frozen ? 'bad' : 'ok');
+        chip.textContent = frozen ? 'Frozen' : 'Active';
+        row.insertBefore(av, info);
+        nameEl.appendChild(chip);
+      });
+    };
+    renderAdminUsers();
+  }
 
   /* ---------- real earnings + daily ledger from the server (no browser guesses) ---------- */
+  const earnEl = document.getElementById('earn-overall-total');
   const note = document.createElement('p');
   note.id = 'nk-earn-note';
   note.className = 'text-[11px] text-slate-400';
-  $('#earn-overall-total').closest('section').appendChild(note);
+  if (earnEl && earnEl.closest('section')) {
+    earnEl.closest('section').appendChild(note);
+  }
   window.renderCompanyEarnings = function (analytics, earn) {
     const o = (earn && earn.overall) || {};
     const d = (earn && earn.rolling24h) || {};
@@ -190,8 +189,8 @@
   const _rl = window.renderAdminDailyLedger;
   let seq = 0;
   window.renderAdminDailyLedger = async function () {
-    const from = $('#ledger-from-date').value;
-    const to = $('#ledger-to-date').value;
+    const from = $('#ledger-from-date') && $('#ledger-from-date').value;
+    const to = $('#ledger-to-date') && $('#ledger-to-date').value;
     if (from && to) {
       const mine = ++seq;
       try {
@@ -202,7 +201,7 @@
         }
       } catch (e) {}
     }
-    return _rl.call(this);
+    return typeof _rl === 'function' ? _rl.call(this) : undefined;
   };
 
   /* ---------- numbers ease up when they change ---------- */
