@@ -51,6 +51,9 @@
   #invoice-lookup-result:not(.hidden){animation:nkup .4s both}
   #nk-toasts{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:100;width:92%;max-width:420px;display:flex;flex-direction:column;gap:8px;pointer-events:none}
   .nk-toast{pointer-events:auto;padding:12px 16px;border-radius:16px;font-size:12px;font-weight:600;background:#0F172A;color:#fff;border:1px solid #1E293B;box-shadow:0 14px 34px -14px rgba(0,0,0,.6);animation:nkdown .35s both}
+  #admin-passcode-gate form input{min-width:0}
+  #admin-passcode-gate form button{flex:none}
+  .nk-who{font-size:11px;margin-top:2px;opacity:.75}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
   /* light theme (the console was dark-only) */
@@ -106,6 +109,20 @@
   /* ---------- sign-in gate icon ---------- */
   const gate = $('#admin-passcode-gate');
   gate.insertAdjacentHTML('afterbegin', '<div class="nk-lock" aria-hidden="true">🔐</div>');
+  // show which account is signed in, so you can see which email must be an approved admin
+  gate.insertAdjacentHTML('beforeend', '<p id="nk-whoami" class="nk-who hidden"></p>');
+  if (getSavedToken()) {
+    fetch(`${API_BASE_URL}/api/me`, { headers: baseAuthHeaders() })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && d.ok && d.user) {
+          const w = $('#nk-whoami');
+          w.textContent = `Signed in as ${d.user.email}. Only approved admin accounts can unlock this console.`;
+          w.classList.remove('hidden');
+        }
+      })
+      .catch(() => {});
+  }
 
   /* ---------- toasts instead of browser alert() ---------- */
   const tbox = document.createElement('div');
