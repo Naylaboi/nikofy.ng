@@ -2418,7 +2418,12 @@ app.post('/api/webhooks/gsubz', async (req, res) => {
 const SALES_ADMIN_PASSCODE = process.env.SALES_ADMIN_PASSCODE || '';
 const ADMIN_GATE_SECRET = process.env.ADMIN_GATE_SECRET || JWT_SECRET;
 // Only these accounts can open the admin console (set ADMIN_EMAILS in Render, comma separated)
-const ADMIN_EMAILS = String(process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+// Tolerates ADMIN_EMAIL (singular), spaces, semicolons, quotes and brackets around the addresses
+const ADMIN_EMAILS = String(process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || '')
+  .split(/[,;\s]+/)
+  .map((e) => e.trim().replace(/^["'\[]+|["'\]]+$/g, '').toLowerCase())
+  .filter(Boolean);
+console.log(`Admin console: ${ADMIN_EMAILS.length} admin account(s) configured.`);
 const isAdminEmail = (email) => ADMIN_EMAILS.includes(String(email || '').toLowerCase());
 const GIFT_CARD_MARGIN_PCT = Math.max(0, Number(process.env.GIFT_CARD_MARGIN_PCT || 0));
 const WITHDRAWAL_FEE_NGN = 30;
@@ -2470,6 +2475,11 @@ app.post('/api/admin/unlock', authRequired, async (req, res) => {
     }
     const me = rows[0];
     if (!isAdminEmail(me.email)) {
+      console.warn(
+        ADMIN_EMAILS.length
+          ? `Admin unlock refused: ${me.email} is not one of the ${ADMIN_EMAILS.length} configured admin email(s).`
+          : 'Admin unlock refused: ADMIN_EMAILS is not set on the server.'
+      );
       return res.status(403).json({ ok: false, error: 'This account does not have admin access.' });
     }
     if (me.admin_locked_until && new Date(me.admin_locked_until) > new Date()) {
@@ -2584,7 +2594,7 @@ app.get('/api/admin/analytics', authRequired, requireSalesAdmin, async (req, res
           COALESCE(SUM(${valExpr}), 0) AS ledger_total_ngn,
           COALESCE(SUM(CASE WHEN ${typeExpr} IN ${tradeTypes} THEN ${valExpr} ELSE 0 END), 0) AS crypto_trade_ngn,
           COALESCE(SUM(CASE WHEN ${typeExpr} IN ${otherActivityTypes} THEN ${valExpr} ELSE 0 END), 0) AS other_activity_ngn,
-  COALESCE(SUM(CASE WHEN ${typeExpr} IN ${depositTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_deposits_ngn,
+          COALESCE(SUM(CASE WHEN ${typeExpr} IN ${depositTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_deposits_ngn,
           COALESCE(SUM(CASE WHEN ${typeExpr} IN ${withdrawTypes} THEN ${valExpr} ELSE 0 END), 0) AS total_withdrawals_ngn,
           COUNT(*)::int AS ledger_tx_count
         FROM ledger_entries l
