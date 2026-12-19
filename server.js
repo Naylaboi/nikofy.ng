@@ -189,6 +189,7 @@ async function initDatabase() {
       date_of_birth VARCHAR(32),
       totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       totp_secret VARCHAR(128),
+      token_version INTEGER NOT NULL DEFAULT 0,
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
 
@@ -202,6 +203,7 @@ async function initDatabase() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(32);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(128);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
 
     CREATE TABLE IF NOT EXISTS wallets (
       id SERIAL PRIMARY KEY,
@@ -625,7 +627,7 @@ async function applyAutoFreezeRules(client, userId) {
   return { kycTier: user.kyc_tier, accountStatus: user.account_status };
 }
 
-function authRequired(req, res, next) {
+async function authRequired(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (!token) {
@@ -633,7 +635,21 @@ function authRequired(req, res, next) {
   }
   try {
     const payload = jwt.verify(token, JWT_SECRET);
-    req.userId = payload.userId;
+    const { rows } = await pool.query(
+      `SELECT id, token_version, account_status FROM users WHERE id = $1`,
+      [payload.userId]
+    );
+    const u = rows[0];
+    if (!u) {
+      return res.status(401).json({ ok: false, error: 'Invalid or expired session token.' });
+    }
+    if (payload.tv !== undefined && Number(payload.tv) !== Number(u.token_version || 0)) {
+      return res.status(401).json({ ok: false, error: 'Session revoked. Please sign in again.' });
+    }
+    if (String(u.account_status || '').toUpperCase() === 'SUSPENDED') {
+      return res.status(403).json({ ok: false, error: 'Account is suspended.' });
+    }
+    req.userId = u.id;
     next();
   } catch (err) {
     return res.status(401).json({ ok: false, error: 'Invalid or expired session token.' });
@@ -860,7 +876,7 @@ app.get('/api/ledger', authRequired, async (req, res) => {
 });
 
 // ============================================================================
-// AUTH (REGISTER, LOGIN & 6-DIGIT EMAIL OTP)
+// AUTH (REGISTER, LOGIN, LOGOUT & 6-DIGIT EMAIL OTP)
 // ============================================================================
 async function handleRegister(req, res) {
   const email = String(req.body?.email || '').trim().toLowerCase();
@@ -1140,7 +1156,11 @@ async function handleVerifyOtp(req, res) {
         .catch((e) => console.error('Welcome email error:', e));
     }
 
-    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign(
+      { userId: user.id, tv: Number(user.token_version || 0) },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
     return res.json({
       ok: true,
       token,
@@ -1219,6 +1239,19 @@ app.post('/api/auth/login/initiate', authLimiter, handleLoginInitiate);
 app.post('/api/auth/login/verify-otp', authLimiter, handleVerifyOtp);
 app.post('/api/auth/otp/send', authLimiter, handleSendOtp);
 app.post('/api/auth/otp/verify', authLimiter, handleVerifyOtp);
+
+app.post('/api/auth/logout', authRequired, async (req, res) => {
+  try {
+    await pool.query(
+      `UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1`,
+      [req.userId]
+    );
+    return res.json({ ok: true, message: 'Signed out of all sessions.' });
+  } catch (err) {
+    console.error('/api/auth/logout error:', err);
+    return res.status(500).json({ ok: false, error: 'Could not sign out right now.' });
+  }
+});
 
 app.post('/api/auth/password/forgot', authLimiter, async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
@@ -1301,7 +1334,7 @@ app.post('/api/auth/password/reset', authLimiter, async (req, res) => {
 
     const hash = await bcrypt.hash(newPassword, 10);
     const upd = await client.query(
-      `UPDATE users SET password_hash = $1 WHERE LOWER(email) = $2 RETURNING id`,
+      `UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 0) + 1 WHERE LOWER(email) = $2 RETURNING id`,
       [hash, email]
     );
     await client.query(`UPDATE email_otps SET used = TRUE WHERE email = $1 AND purpose = 'PWRESET'`, [email]);
@@ -1419,9 +1452,12 @@ app.post('/api/security/password/change', authRequired, async (req, res) => {
     }
 
     const newHash = await bcrypt.hash(newPassword, 10);
-    await client.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [newHash, req.userId]);
+    await client.query(
+      `UPDATE users SET password_hash = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2`,
+      [newHash, req.userId]
+    );
     await client.query('COMMIT');
-    return res.json({ ok: true, message: 'Login password updated.' });
+    return res.json({ ok: true, message: 'Login password updated. Please sign in again on other devices.' });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: 'Could not update password.' });
