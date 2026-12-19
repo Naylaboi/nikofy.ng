@@ -14,7 +14,12 @@ const sgMail = require('@sendgrid/mail');
 
 const app = express();
 const PORT = process.env.PORT || 10000;
-const JWT_SECRET = process.env.JWT_SECRET || 'nikofy-dev-secret-change-in-prod';
+
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  console.error('FATAL: JWT_SECRET is missing or too short (min 32 chars).');
+  process.exit(1);
+}
 
 const AUTO_FREEZE_NGN_MINOR = Number(process.env.AUTO_FREEZE_NGN_MINOR || 100000000); // ₦1,000,000.00
 const AUTO_FREEZE_USDT_MINOR = Number(process.env.AUTO_FREEZE_USDT_MINOR || 500000); // $5,000.00 (at 1e2)
@@ -2393,7 +2398,11 @@ app.post('/api/webhooks/gsubz', async (req, res) => {
 // SALES & ADMIN CONSOLE (STANDALONE PASSCODE GATE — NO APP.HTML ACCOUNT REQUIRED)
 // ============================================================================
 const SALES_ADMIN_PASSCODE = process.env.SALES_ADMIN_PASSCODE || '';
-const ADMIN_GATE_SECRET = process.env.ADMIN_GATE_SECRET || JWT_SECRET;
+const ADMIN_GATE_SECRET = process.env.ADMIN_GATE_SECRET;
+if (!ADMIN_GATE_SECRET || ADMIN_GATE_SECRET.length < 32 || ADMIN_GATE_SECRET === JWT_SECRET) {
+  console.error('FATAL: ADMIN_GATE_SECRET must be set, >= 32 chars, and different from JWT_SECRET.');
+  process.exit(1);
+}
 const GIFT_CARD_MARGIN_PCT = Math.max(0, Number(process.env.GIFT_CARD_MARGIN_PCT || 0));
 const WITHDRAWAL_FEE_NGN = 30;
 
