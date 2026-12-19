@@ -13,6 +13,7 @@ const { Pool } = require('pg');
 const sgMail = require('@sendgrid/mail');
 
 const app = express();
+app.set('trust proxy', 1); // Accurate req.ip behind Render's reverse proxy
 const PORT = process.env.PORT || 10000;
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -2958,6 +2959,21 @@ app.patch('/api/admin/users/:id/freeze', requireSalesAdmin, async (req, res) => 
     console.error('/api/admin/users/:id/freeze error:', err);
     return res.status(500).json({ ok: false, error: 'Could not update account freeze status.' });
   }
+});
+
+// Periodically prune expired rate-limit buckets to bound memory usage
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of RATE_BUCKETS.entries()) {
+    if (v.resetAt <= now) RATE_BUCKETS.delete(k);
+  }
+}, 10 * 60 * 1000).unref();
+
+// Catch-all JSON error handler (prevents raw stack traces from leaking)
+app.use((err, req, res, next) => {
+  console.error('Unhandled server error:', err);
+  if (res.headersSent) return next(err);
+  return res.status(500).json({ ok: false, error: 'An unexpected error occurred.' });
 });
 
 initDatabase()
