@@ -110,6 +110,21 @@ function createRateLimiter({ windowMs, max, keyPrefix }) {
 const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'auth' });
 const adminUnlockLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 15, keyPrefix: 'admin-unlock' });
 
+// Step 5: Base64 image payload guards
+const MAX_IMAGE_CHARS = 2_500_000; // ~1.8 MB base64 string cap
+
+function validateImagePayload(img, label) {
+  if (!img) return null;
+  if (typeof img !== 'string' || img.length > MAX_IMAGE_CHARS) {
+    return `${label} is too large or invalid.`;
+  }
+  const isDataUrl = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i.test(img.trim());
+  if (!isDataUrl) {
+    return `${label} must be a valid PNG, JPEG, or WebP image.`;
+  }
+  return null;
+}
+
 // Idempotency: a repeated POST with the same Idempotency-Key replays the first
 // successful response instead of repeating a money action. Failed (4xx/5xx)
 // attempts are not stored, so users can correct a mistake and retry.
@@ -1539,6 +1554,10 @@ app.post('/api/kyc/verify', authRequired, async (req, res) => {
   if (requestedTier === 'TIER_2' && !selfieImage) {
     return res.status(400).json({ ok: false, error: 'Selfie photo is required for Tier 2 (NIN) verification.' });
   }
+  const selfieErr = validateImagePayload(selfieImage, 'Selfie photo');
+  if (selfieErr) {
+    return res.status(400).json({ ok: false, error: selfieErr });
+  }
 
   const client = await pool.connect();
   try {
@@ -1710,6 +1729,7 @@ async function handleTradeExecute(req, res) {
 app.post('/api/trade/execute', authRequired, handleTradeExecute);
 app.post('/api/trade/crypto', authRequired, handleTradeExecute);
 
+// Paystack server-side verification parked as the final step after test mode.
 app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authRequired, async (req, res) => {
   const reference = String(req.body?.reference || '').trim();
   const amountNgn = Number(req.body?.amountNgn || 0);
@@ -2228,12 +2248,83 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
 });
 
 // ============================================================================
-// BILL PAYMENTS
+// BILL PAYMENTS (VTPASS)
 // ============================================================================
+function makeVtpassRequestId() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const get = (t) => parts.find((p) => p.type === t)?.value || '00';
+  const stamp = `${get('year')}${get('month')}${get('day')}${get('hour')}${get('minute')}`;
+  const suffix = crypto.randomBytes(4).toString('hex');
+  return `${stamp}${suffix}`;
+}
+
+async function dispatchVtpassBill({ serviceID, billersCode, variationCode, amountNgn, phone, requestId }) {
+  const baseUrl = String(process.env.VTPASS_BASE_URL || 'https://sandbox.vtpass.com/api').replace(/\/$/, '');
+  const apiKey = String(process.env.VTPASS_API_KEY || '').trim();
+  const secretKey = String(process.env.VTPASS_SECRET_KEY || '').trim();
+
+  if (!apiKey || !secretKey) {
+    return { liveMode: false, providerStatus: 'QUEUED_FOR_LIVE_PROVIDER', status: 'COMPLETED' };
+  }
+
+  const body = {
+    request_id: requestId,
+    serviceID: String(serviceID),
+    billersCode: String(billersCode),
+    phone: String(phone || billersCode),
+    amount: Number(amountNgn),
+  };
+  if (variationCode) body.variation_code = String(variationCode);
+
+  const resp = await fetch(`${baseUrl}/api/pay`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'api-key': apiKey,
+      'secret-key': secretKey,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await resp.json().catch(() => ({}));
+  const code = String(data?.code || '');
+  if (!resp.ok || (code && code !== '000' && code !== '099')) {
+    throw new Error(data?.response_description || 'VTpass bill payment failed.');
+  }
+  return {
+    liveMode: true,
+    providerStatus: code === '099' ? 'PROCESSING' : 'DELIVERED',
+    status: code === '099' ? 'PENDING' : 'COMPLETED',
+    vtpassCode: code,
+    requestId,
+  };
+}
+
 app.post('/api/bills/pay', authRequired, async (req, res) => {
-  const { category, provider, customerId, planCode, planLabel, amountNgn, passcode } = req.body || {};
+  const {
+    category,
+    provider,
+    serviceID,
+    customerId,
+    billersCode,
+    phone,
+    planCode,
+    variationCode,
+    planLabel,
+    amountNgn,
+    passcode,
+  } = req.body || {};
   const amt = Number(amountNgn || 0);
-  if (!category || !provider || !customerId || !(amt > 0)) {
+  const resolvedCustomer = String(customerId || billersCode || '').trim();
+  const resolvedServiceId = String(serviceID || provider || '').trim().toLowerCase();
+  if (!category || !resolvedServiceId || !resolvedCustomer || !(amt > 0)) {
     return res.status(400).json({ ok: false, error: 'Bill category, provider, account/phone, and amount required.' });
   }
 
@@ -2258,25 +2349,52 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Insufficient NGN balance for bill payment.' });
     }
 
+    const vtpassRequestId = makeVtpassRequestId();
     const ref = makeRef('BILL');
+    const providerResult = await dispatchVtpassBill({
+      serviceID: resolvedServiceId,
+      billersCode: resolvedCustomer,
+      variationCode: variationCode || planCode || '',
+      amountNgn: amt,
+      phone: phone || resolvedCustomer,
+      requestId: vtpassRequestId,
+    });
+
     const desc = planLabel || planCode || '';
     await client.query(
-      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, meta_json)
-       VALUES ($1, $2, 'BILL_PAYMENT', $3, $4, $5, $6, $7)`,
+      `INSERT INTO ledger_entries (user_id, reference, entry_type, title, subtitle, amount_text, numeric_ngn, status, meta_json)
+       VALUES ($1, $2, 'BILL_PAYMENT', $3, $4, $5, $6, $7, $8)`,
       [
         req.userId,
         ref,
-        `${String(provider).toUpperCase()} (${String(category).toUpperCase()})`,
-        `${customerId}${desc ? ` • ${desc}` : ''}`,
+        `${resolvedServiceId.toUpperCase()} (${String(category).toUpperCase()})`,
+        `${resolvedCustomer}${desc ? ` • ${desc}` : ''}`,
         `-${formatNgn(amt)}`,
         -amt,
-        JSON.stringify({ category, provider, customerId, planCode, planLabel, amountNgn: amt }),
+        providerResult.status || 'COMPLETED',
+        JSON.stringify({
+          category,
+          provider,
+          serviceID: resolvedServiceId,
+          customerId: resolvedCustomer,
+          planCode,
+          planLabel,
+          amountNgn: amt,
+          ...providerResult,
+        }),
       ]
     );
 
     const wallets = await getUserWallets(client, req.userId);
     await client.query('COMMIT');
-    return res.json({ ok: true, reference: ref, amountNgn: amt, wallets });
+    return res.json({
+      ok: true,
+      reference: ref,
+      requestId: vtpassRequestId,
+      amountNgn: amt,
+      wallets,
+      ...providerResult,
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: `Bill payment failed: ${err.message}` });
@@ -2303,6 +2421,10 @@ app.post('/api/gift-cards/submit', authRequired, async (req, res) => {
 
   if (!brand || !(Number(faceValue) > 0) || !(Number(estimatedPayoutNgn) > 0)) {
     return res.status(400).json({ ok: false, error: 'Invalid gift card submission details.' });
+  }
+  const cardErr = validateImagePayload(cardImage, 'Gift card image');
+  if (cardErr) {
+    return res.status(400).json({ ok: false, error: cardErr });
   }
 
   const ref = makeRef('GC');
@@ -2460,7 +2582,14 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
   }
 });
 
-app.post('/api/webhooks/gsubz', async (req, res) => {
+app.post('/api/webhooks/gsubz', (req, res) => {
+  const expected = process.env.GSUBZ_WEBHOOK_SECRET;
+  if (expected) {
+    const provided = String(req.headers['x-gsubz-secret'] || req.headers['x-webhook-secret'] || '');
+    if (!safeEqualPasscode(provided, expected)) {
+      return res.status(401).json({ ok: false, error: 'Invalid webhook signature.' });
+    }
+  }
   console.log('GSUBZ webhook received:', JSON.stringify(req.body || {}));
   return res.status(200).json({ ok: true });
 });
