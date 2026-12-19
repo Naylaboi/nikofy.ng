@@ -24,6 +24,7 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 
 const AUTO_FREEZE_NGN_MINOR = Number(process.env.AUTO_FREEZE_NGN_MINOR || 100000000); // ₦1,000,000.00
 const AUTO_FREEZE_USDT_MINOR = Number(process.env.AUTO_FREEZE_USDT_MINOR || 500000); // $5,000.00 (at 1e2)
+const SESSION_IDLE_MS = Number(process.env.SESSION_IDLE_MS || 5 * 60 * 1000); // 5 minutes
 
 if (process.env.SENDGRID_API_KEY) {
   sgMail.setApiKey(process.env.SENDGRID_API_KEY);
@@ -111,7 +112,7 @@ const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, keyPr
 const adminUnlockLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 15, keyPrefix: 'admin-unlock' });
 const moneyLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, keyPrefix: 'money' });
 
-// Step 5: Base64 image payload guards
+// Base64 image payload guards
 const MAX_IMAGE_CHARS = 2_500_000; // ~1.8 MB base64 string cap
 
 function validateImagePayload(img, label) {
@@ -234,6 +235,7 @@ async function initDatabase() {
       totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       totp_secret VARCHAR(128),
       token_version INTEGER NOT NULL DEFAULT 0,
+      last_active_at TIMESTAMPTZ,
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
 
@@ -248,6 +250,7 @@ async function initDatabase() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(128);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS wallets (
       id SERIAL PRIMARY KEY,
@@ -712,7 +715,7 @@ async function authRequired(req, res, next) {
   try {
     const payload = jwt.verify(token, JWT_SECRET);
     const { rows } = await pool.query(
-      `SELECT id, token_version, account_status FROM users WHERE id = $1`,
+      `SELECT id, token_version, account_status, last_active_at FROM users WHERE id = $1`,
       [payload.userId]
     );
     const u = rows[0];
@@ -720,11 +723,30 @@ async function authRequired(req, res, next) {
       return res.status(401).json({ ok: false, error: 'Invalid or expired session token.' });
     }
     if (payload.tv !== undefined && Number(payload.tv) !== Number(u.token_version || 0)) {
-      return res.status(401).json({ ok: false, error: 'Session revoked. Please sign in again.' });
+      return res.status(401).json({
+        ok: false,
+        code: 'SESSION_REVOKED',
+        error: 'Your account was signed in on another device or logged out. Please sign in again.',
+      });
     }
     if (String(u.account_status || '').toUpperCase() === 'SUSPENDED') {
       return res.status(403).json({ ok: false, error: 'Account is suspended.' });
     }
+
+    // 5-minute server-side inactivity timeout (with 30s write throttling)
+    const now = Date.now();
+    const lastActiveMs = u.last_active_at ? new Date(u.last_active_at).getTime() : now;
+    if (u.last_active_at && now - lastActiveMs > SESSION_IDLE_MS) {
+      return res.status(401).json({
+        ok: false,
+        code: 'SESSION_IDLE_TIMEOUT',
+        error: 'Session expired after 5 minutes of inactivity. Please sign in again.',
+      });
+    }
+    if (!u.last_active_at || now - lastActiveMs > 30_000) {
+      pool.query(`UPDATE users SET last_active_at = NOW() WHERE id = $1`, [u.id]).catch(() => {});
+    }
+
     req.userId = u.id;
     next();
   } catch (err) {
@@ -1206,6 +1228,17 @@ async function handleVerifyOtp(req, res) {
       user = created[0];
     }
 
+    // Single-device enforcement: bump token_version on every login so any previous device is logged out
+    const { rows: bumpedRows } = await client.query(
+      `UPDATE users
+       SET token_version = COALESCE(token_version, 0) + 1,
+           last_active_at = NOW()
+       WHERE id = $1
+       RETURNING token_version`,
+      [user.id]
+    );
+    const nextTv = Number(bumpedRows[0]?.token_version ?? (Number(user.token_version || 0) + 1));
+
     await ensureDefaultWallets(client, user.id);
     const kycState = await applyAutoFreezeRules(client, user.id);
     const wallets = await getUserWallets(client, user.id);
@@ -1252,7 +1285,7 @@ async function handleVerifyOtp(req, res) {
     }
 
     const token = jwt.sign(
-      { userId: user.id, tv: Number(user.token_version || 0) },
+      { userId: user.id, tv: nextTv },
       JWT_SECRET,
       { expiresIn: '7d' }
     );
@@ -1338,10 +1371,10 @@ app.post('/api/auth/otp/verify', authLimiter, handleVerifyOtp);
 app.post('/api/auth/logout', authRequired, async (req, res) => {
   try {
     await pool.query(
-      `UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1`,
+      `UPDATE users SET token_version = COALESCE(token_version, 0) + 1, last_active_at = NULL WHERE id = $1`,
       [req.userId]
     );
-    return res.json({ ok: true, message: 'Signed out of all sessions.' });
+    return res.json({ ok: true, message: 'Signed out successfully.' });
   } catch (err) {
     console.error('/api/auth/logout error:', err);
     return res.status(500).json({ ok: false, error: 'Could not sign out right now.' });
@@ -1557,7 +1590,7 @@ app.post('/api/security/password/change', authRequired, async (req, res) => {
       [newHash, req.userId]
     );
     await client.query('COMMIT');
-    return res.json({ ok: true, message: 'Login password updated. Please sign in again on other devices.' });
+    return res.json({ ok: true, message: 'Login password updated. Please sign in again.' });
   } catch (err) {
     await client.query('ROLLBACK');
     return res.status(500).json({ ok: false, error: 'Could not update password.' });
@@ -2182,7 +2215,7 @@ async function handleNgnWithdrawal(req, res) {
   } = req.body || {};
   const finalTotp = totpCode || code || totp || '';
   const amtMinor = amountKobo !== undefined ? Number(amountKobo) : Math.round(Number(amountNgn || 0) * 100);
-  const feeMinor = 3000; // fixed ₦30: the app can no longer choose (or skip) the fee
+  const feeMinor = 3000; // fixed ₦30
   const totalMinor = amtMinor + feeMinor;
 
   if (
@@ -2763,7 +2796,7 @@ app.post('/api/webhooks/gsubz', (req, res) => {
 });
 
 // ============================================================================
-// SALES & ADMIN CONSOLE (STANDALONE PASSCODE GATE — NO APP.HTML ACCOUNT REQUIRED)
+// SALES & ADMIN CONSOLE (STANDALONE PASSCODE GATE)
 // ============================================================================
 const SALES_ADMIN_PASSCODE = process.env.SALES_ADMIN_PASSCODE || '';
 const ADMIN_GATE_SECRET = process.env.ADMIN_GATE_SECRET;
@@ -3265,6 +3298,16 @@ setInterval(() => {
     if (v.resetAt <= now) RATE_BUCKETS.delete(k);
   }
 }, 10 * 60 * 1000).unref();
+
+// Hourly DB hygiene: delete expired/used OTPs (>24h) and old idempotency keys (>7d)
+setInterval(() => {
+  pool
+    .query(`DELETE FROM email_otps WHERE (used = TRUE OR expires_at < NOW()) AND created_at < NOW() - INTERVAL '24 hours'`)
+    .catch(() => {});
+  pool
+    .query(`DELETE FROM idempotency_keys WHERE created_at < NOW() - INTERVAL '7 days'`)
+    .catch(() => {});
+}, 60 * 60 * 1000).unref();
 
 // Catch-all JSON error handler (prevents raw stack traces from leaking)
 app.use((err, req, res, next) => {
