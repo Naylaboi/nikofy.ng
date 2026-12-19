@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nikofy — Fast, Secure, Smart Digital Services</title>
   <meta name="theme-color" content="#064e3b" />
+  <script>
+    try {
+      if (sessionStorage.getItem('nk_splash')) document.documentElement.classList.add('no-splash');
+      else sessionStorage.setItem('nk_splash', '1');
+    } catch (e) {}
+  </script>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="assets/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
@@ -331,9 +337,62 @@
       .hero > * { opacity: 1; transform: none; }
       .js .service-card:not(.show) { opacity: 1; transform: none; }
     }
+
+    /* Welcome splash: shown for at least 1.5 seconds when someone first opens the site */
+    #nk-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      transition: opacity 0.45s ease, visibility 0.45s;
+      animation: nkSplashFail 0.4s 5s forwards; /* safety net: never block the page */
+    }
+    #nk-splash.out { opacity: 0; visibility: hidden; }
+    .no-splash #nk-splash { display: none; }
+    @keyframes nkSplashFail { to { opacity: 0; visibility: hidden; } }
+    .nk-splash-inner { display: flex; flex-direction: column; align-items: center; gap: 20px; text-align: center; }
+    .nk-splash-ring { position: relative; width: 150px; height: 150px; display: grid; place-items: center; }
+    .nk-splash-ring::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 3px solid transparent;
+      border-top-color: var(--accent);
+      border-right-color: var(--accent);
+      animation: nkSpin 1s linear infinite;
+    }
+    .nk-splash-ring img { width: 96px; height: auto; border-radius: 16px; animation: nkPop 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .sp-light { display: none; }
+    :root[data-theme="light"] .sp-dark { display: none; }
+    :root[data-theme="light"] .sp-light { display: block; }
+    .nk-splash-bar { width: 170px; height: 4px; border-radius: 4px; background: var(--border); overflow: hidden; }
+    .nk-splash-bar span { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--accent); animation: nkFill 1.5s ease-out forwards; }
+    #nk-splash p { color: var(--muted); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; animation: nkRise 0.6s 0.3s both; }
+    @keyframes nkSpin { to { transform: rotate(360deg); } }
+    @keyframes nkPop { from { opacity: 0; transform: scale(0.7); } }
+    @keyframes nkFill { to { width: 100%; } }
+    @keyframes nkRise { from { opacity: 0; transform: translateY(8px); } }
+    @media (prefers-reduced-motion: reduce) {
+      .nk-splash-ring::before, .nk-splash-ring img, #nk-splash p { animation: none; }
+      .nk-splash-bar span { animation: none; width: 100%; }
+    }
   </style>
 </head>
 <body>
+  <div id="nk-splash" aria-hidden="true">
+    <div class="nk-splash-inner">
+      <div class="nk-splash-ring">
+        <img class="sp-dark" src="assets/logo-dark.jpg" alt="" />
+        <img class="sp-light" src="assets/logo-light.jpg" alt="" />
+      </div>
+      <div class="nk-splash-bar"><span></span></div>
+      <p>Fast &bull; Secure &bull; Smart</p>
+    </div>
+  </div>
+
   <header>
     <a href="index.html" class="brand-link" aria-label="Nikofy Home">
       <img src="assets/logo-dark.jpg" alt="Nikofy Dark Logo" class="logo-dark" />
@@ -596,6 +655,20 @@
       }, { threshold: 0.15 });
       document.querySelectorAll('.service-card').forEach((c) => io.observe(c));
     }
+  </script>
+  <script>
+    // Keep the splash on screen for at least 1.5 seconds, longer only if the page is still loading
+    (function () {
+      var el = document.getElementById('nk-splash');
+      if (!el) return;
+      function hide() {
+        el.classList.add('out');
+        setTimeout(function () { el.remove(); }, 600);
+      }
+      function arm() { setTimeout(hide, Math.max(0, 1500 - performance.now())); }
+      if (document.readyState === 'complete') arm();
+      else window.addEventListener('load', arm);
+    })();
   </script>
 </body>
 </html>
