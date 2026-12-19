@@ -5,6 +5,11 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (s) => escapeHtmlText(s);
 
+  const IDLE_LIMIT_MS = 5 * 60 * 1000;
+  let lastActivityAt = Date.now();
+  let hiddenAt = null;
+  let handlingSessionExpiry = false;
+
   /* ---------- styles ---------- */
   const st = document.createElement('style');
   st.textContent = `
@@ -67,26 +72,25 @@
   const hero = document.createElement('div');
   hero.className = 'nk-hero';
   hero.innerHTML = '<p style="font-size:11px;opacity:.8;font-weight:700;letter-spacing:.08em;text-transform:uppercase">Fast • Secure • Smart</p><h2 id="nk-hello" style="font-size:20px;font-weight:800;margin-top:4px"></h2><p style="font-size:12px;opacity:.85;margin-top:2px">Pay bills, trade crypto and top up games in seconds.</p>';
-  $('#view-home').prepend(hero);
+  $('#view-home')?.prepend(hero);
 
   const NAMES = { USDT: 'Tether', BTC: 'Bitcoin', ETH: 'Ethereum', BNB: 'BNB', SOL: 'Solana' };
   function decorate() {
-    const u = appState.user;
+    const u = appState.user || {};
     const tier = (KYC_LIMITS[u.kycTier] || {}).name || '';
-    $('#header-user-sub').innerHTML = `<span class="nk-who"><b>${esc(u.username)}</b><span class="nk-chip">${esc(tier)}</span></span>`;
-    $('#nk-hello').textContent = 'Welcome back, ' + u.username;
-    // crypto pickers: coin names only, no prices
+    const sub = $('#header-user-sub');
+    if (sub) sub.innerHTML = `<span class="nk-who"><b>${esc(u.username || '')}</b><span class="nk-chip">${esc(tier)}</span></span>`;
+    const hello = $('#nk-hello');
+    if (hello) hello.textContent = 'Welcome back, ' + (u.username || '');
     $$('#trade-asset option').forEach((o) => (o.textContent = `${NAMES[o.value] || o.value} (${o.value})`));
   }
-  const _sync = window.syncAllUI;
-  window.syncAllUI = function () { _sync.apply(this, arguments); try { decorate(); } catch (e) {} };
 
   /* ---------- invoice date & time ---------- */
   const _inv = window.openInvoiceModal;
   window.openInvoiceModal = function (tx) {
     _inv.call(this, tx);
     const when = new Date(tx.createdAt || Date.now()).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'medium' });
-    const first = $('#invoice-body').firstElementChild;
+    const first = $('#invoice-body')?.firstElementChild;
     if (first) first.insertAdjacentHTML('afterend', `<div class="flex justify-between"><span class="text-slate-500 dark:text-slate-400">Date &amp; Time</span><span class="font-semibold text-slate-900 dark:text-white text-right">${esc(when)}</span></div>`);
   };
 
@@ -97,7 +101,7 @@
   bell.className = 'nk-icon-btn';
   bell.setAttribute('aria-label', 'Notifications');
   bell.innerHTML = '🔔<span class="nk-dot" style="display:none">0</span>';
-  themeBtn.parentNode.insertBefore(bell, themeBtn);
+  themeBtn?.parentNode?.insertBefore(bell, themeBtn);
   const panel = document.createElement('div');
   panel.className = 'nk-panel';
   panel.style.display = 'none';
@@ -113,8 +117,10 @@
     if (!d.ok) return;
     const n = d.unreadCount || 0;
     const dot = $('.nk-dot', bell);
-    dot.textContent = n > 9 ? '9+' : n;
-    dot.style.display = n ? 'grid' : 'none';
+    if (dot) {
+      dot.textContent = n > 9 ? '9+' : n;
+      dot.style.display = n ? 'grid' : 'none';
+    }
     const rows = (d.notifications || []).map((x) =>
       `<div class="nk-n ${x.is_read ? '' : 'unread'}" data-id="${x.id}"><b>${esc(x.title)}</b><div>${esc(x.message)}</div><small>${new Date(x.created_at).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</small></div>`).join('');
     panel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 6px 8px"><b style="font-size:13px">Notifications</b><button type="button" id="nk-readall" style="font-size:11px;font-weight:700;color:#059669">Mark all read</button></div>${rows || '<p style="padding:12px;font-size:12px;opacity:.7">No notifications yet.</p>'}`;
@@ -136,29 +142,34 @@
   /* ---------- sign-up: legal name, DOB, location, confirm password ---------- */
   const IN = 'w-full bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none transition';
   const LB = 'block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1';
-  $('#form-signup').children[0].insertAdjacentHTML('afterend',
-    `<div><label class="${LB}" for="signup-fullname">Full Legal Name (as on your ID)</label><input id="signup-fullname" required autocomplete="name" placeholder="e.g. Adaeze Chioma Okafor" class="${IN}"></div>
-     <div><label class="${LB}" for="signup-dob">Date of Birth (18+)</label><input id="signup-dob" type="date" required class="${IN}"></div>
-     <div><label class="${LB}" for="signup-country">Country</label><input id="signup-country" required value="Nigeria" class="${IN}"></div>
-     <div class="grid grid-cols-2 gap-2"><div><label class="${LB}" for="signup-state">State</label><input id="signup-state" required class="${IN}"></div><div><label class="${LB}" for="signup-city">City</label><input id="signup-city" required class="${IN}"></div></div>`);
-  $('#signup-dob').max = new Date().toISOString().split('T')[0];
-  $('#signup-password').closest('div').insertAdjacentHTML('afterend',
+  const signupForm = $('#form-signup');
+  if (signupForm?.children[0]) {
+    signupForm.children[0].insertAdjacentHTML('afterend',
+      `<div><label class="${LB}" for="signup-fullname">Full Legal Name (as on your ID)</label><input id="signup-fullname" required autocomplete="name" placeholder="e.g. Adaeze Chioma Okafor" class="${IN}"></div>
+       <div><label class="${LB}" for="signup-dob">Date of Birth (18+)</label><input id="signup-dob" type="date" required class="${IN}"></div>
+       <div><label class="${LB}" for="signup-country">Country</label><input id="signup-country" required value="Nigeria" class="${IN}"></div>
+       <div class="grid grid-cols-2 gap-2"><div><label class="${LB}" for="signup-state">State</label><input id="signup-state" required class="${IN}"></div><div><label class="${LB}" for="signup-city">City</label><input id="signup-city" required class="${IN}"></div></div>`);
+  }
+  const dobInput = $('#signup-dob');
+  if (dobInput) dobInput.max = new Date().toISOString().split('T')[0];
+  $('#signup-password')?.closest('div')?.insertAdjacentHTML('afterend',
     `<div><label class="${LB}" for="signup-password2">Confirm Password</label><input id="signup-password2" type="password" required minlength="6" placeholder="Re-enter your password" class="${IN}"><p id="nk-match" class="text-[11px] mt-1 h-4 font-semibold"></p></div>`);
   function checkMatch() {
-    const a = $('#signup-password').value, b = $('#signup-password2').value, m = $('#nk-match');
+    const a = $('#signup-password')?.value || '', b = $('#signup-password2')?.value || '', m = $('#nk-match');
+    if (!m) return;
     if (!b) { m.textContent = ''; return; }
     const ok = a === b;
     m.textContent = ok ? '✓ Passwords match' : '✗ Passwords do not match';
     m.className = 'text-[11px] mt-1 h-4 font-semibold ' + (ok ? 'nk-ok' : 'nk-bad');
   }
-  $('#signup-password').addEventListener('input', checkMatch);
-  $('#signup-password2').addEventListener('input', checkMatch);
+  $('#signup-password')?.addEventListener('input', checkMatch);
+  $('#signup-password2')?.addEventListener('input', checkMatch);
 
   const _su = window.handleSignUpInitiate;
   window.handleSignUpInitiate = function (e) {
     e.preventDefault();
-    const v = (id) => ($('#' + id).value || '').trim();
-    if ($('#signup-password').value !== $('#signup-password2').value) return showToast('Passwords do not match.', 'error');
+    const v = (id) => ($('#' + id)?.value || '').trim();
+    if ($('#signup-password')?.value !== $('#signup-password2')?.value) return showToast('Passwords do not match.', 'error');
     if (v('signup-fullname').split(/\s+/).length < 2) return showToast('Enter your full legal name (first and last name).', 'error');
     if (!isAtLeastEighteen(v('signup-dob'))) return showToast('You must be at least 18 years old to sign up.', 'error');
     if (!v('signup-country') || !v('signup-state') || !v('signup-city')) return showToast('Enter your country, state and city.', 'error');
@@ -171,6 +182,8 @@
   const EYE = SVG('<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>');
   const EYEOFF = SVG('<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/>');
   const addEye = (inp) => {
+    if (!inp?.parentNode || inp.dataset.nkEye) return;
+    inp.dataset.nkEye = '1';
     const w = document.createElement('div');
     w.style.position = 'relative';
     inp.parentNode.insertBefore(w, inp);
@@ -186,13 +199,65 @@
   };
   $$('input[type=password]').forEach(addEye);
 
-  /* ---------- idempotency keys + sign-up extras on requests ---------- */
+  /* ---------- session revocation + 5-min idle logout ---------- */
+  function clearLocalSession(keepTheme) {
+    const theme = keepTheme || appState.theme;
+    appState.authenticated = false;
+    appState.authToken = '';
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme }));
+      sessionStorage.removeItem('nikofy_sales_admin_token');
+    } catch (e) {}
+  }
+
+  function forceSessionLogout(reason, revokeOnServer = false) {
+    if (handlingSessionExpiry) return;
+    handlingSessionExpiry = true;
+    const token = appState.authToken;
+    try { stopP2pQrCamera(); } catch (e) {}
+    if (revokeOnServer && token && typeof API_BASE_URL === 'string') {
+      _f(`${API_BASE_URL}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive: true,
+      }).catch(() => {});
+    }
+    clearLocalSession(appState.theme);
+    try { sessionStorage.setItem('nk_logout_reason', reason || 'Session ended.'); } catch (e) {}
+    location.replace('index.html');
+  }
+
+  ['click', 'keydown', 'touchstart', 'scroll'].forEach((evt) => {
+    document.addEventListener(evt, () => { lastActivityAt = Date.now(); }, { passive: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+    } else if (hiddenAt && appState.authenticated && appState.authToken) {
+      const awayMs = Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (awayMs > IDLE_LIMIT_MS) {
+        forceSessionLogout('Session expired after 5 minutes away from the app.', true);
+      }
+    }
+  });
+  setInterval(() => {
+    if (appState.authenticated && appState.authToken && Date.now() - lastActivityAt > IDLE_LIMIT_MS) {
+      forceSessionLogout('Session expired after 5 minutes of inactivity.', true);
+    }
+  }, 15000);
+
+  window.signOutUser = function () {
+    forceSessionLogout('Signed out.', true);
+  };
+
+  /* ---------- idempotency keys + sign-up extras + 401 guard ---------- */
   const DEPOSIT = /\/api\/(deposits\/ngn\/paystack\/verify|ngn\/deposit\/verify)/;
   const MONEY = /\/api\/(p2p\/(send|transfer)|withdrawals|ngn\/withdraw|bank\/withdraw|crypto\/(external\/send|withdraw)|trade\/|bills\/pay|gaming\/topup)/;
   const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random());
   const _auth = window.authorizeTransactionWithPasscode;
   window.authorizeTransactionWithPasscode = function (summary, cb) {
-    const key = newKey(); // one key per user action, shared by any double-tap or retry of it
+    const key = newKey();
     return _auth.call(this, summary, function (pin) {
       window.__nkIdem = key;
       setTimeout(() => { if (window.__nkIdem === key) window.__nkIdem = null; }, 120000);
@@ -202,23 +267,40 @@
   const _f = window.fetch.bind(window);
   window.fetch = function (url, opt) {
     opt = opt || {};
+    const method = String(opt.method || 'GET').toUpperCase();
+    const su = String(url);
     try {
-      const u = String(url);
-      if (opt.method === 'POST') {
-        if (/\/api\/auth\/register\/initiate/.test(u) && window.__nkSignup && typeof opt.body === 'string') {
+      if (method === 'POST') {
+        const hdrs = new Headers(opt.headers || {});
+        if (/\/api\/auth\/register\/initiate/.test(su) && window.__nkSignup && typeof opt.body === 'string') {
           opt = { ...opt, body: JSON.stringify({ ...JSON.parse(opt.body), ...window.__nkSignup }) };
         }
-        if (MONEY.test(u) && window.__nkIdem) {
-          opt = { ...opt, headers: { ...(opt.headers || {}), 'Idempotency-Key': window.__nkIdem } };
+        if (MONEY.test(su) && window.__nkIdem && !hdrs.has('Idempotency-Key')) {
+          hdrs.set('Idempotency-Key', window.__nkIdem);
         }
+        opt = { ...opt, headers: hdrs };
       }
     } catch (e) {}
+
     const p = _f(url, opt);
-    const su = String(url);
-    if (!(opt.method === 'POST' && (MONEY.test(su) || DEPOSIT.test(su)))) return p;
+    const isAuthApi = su.startsWith(API_BASE_URL) && !/\/api\/auth\/(login|register|otp|password)/.test(su) && !/\/api\/admin\/unlock/.test(su);
+
+    const handleUnauthorized = (res) => {
+      if (res.status === 401 && isAuthApi && appState.authToken) {
+        res.clone().json().then((d) => {
+          if (d?.code === 'SESSION_REVOKED' || d?.code === 'SESSION_IDLE_TIMEOUT') {
+            forceSessionLogout(d.error || 'Your session expired. Please sign in again.', false);
+          }
+        }).catch(() => {});
+      }
+    };
+
+    if (!(method === 'POST' && (MONEY.test(su) || DEPOSIT.test(su)))) {
+      return p.then((res) => { handleUnauthorized(res); return res; });
+    }
     return p.then(
       (res) => {
-        // remember whether the SERVER confirmed this money action (it only replies OK after the database commit)
+        handleUnauthorized(res);
         const t = { at: Date.now(), ok: false };
         t.done = res.clone().json().then((d) => { t.ok = res.ok && d.ok !== false; if (!t.ok) t.error = d.error || d.message; }).catch(() => {});
         window.__nkTx = t;
@@ -250,10 +332,9 @@
     });
   }
   const SERVER_TYPES = ['P2P_FREE', 'NGN_WITHDRAW', 'EXTERNAL_CRYPTO_SEND', 'BILL_PAY', 'GAMING_TOPUP', 'CRYPTO_BUY', 'CRYPTO_SELL', 'NGN_DEPOSIT'];
-  // The server did not confirm: show NO invoice and NO fake balance, and restore the real balances.
   function blockFailed(entry, why, unsure) {
     const box = document.getElementById('toast-container');
-    if (box) box.innerHTML = ''; // clear any "success" toast the original code just showed
+    if (box) box.innerHTML = '';
     const msg = entry.type === 'NGN_DEPOSIT'
       ? 'We could not confirm your Paystack payment yet. Do not pay again. Email support@nikofy.ng with reference ' + (entry.id || '') + '.'
       : why + (unsure ? ' Check your Ledger before trying again.' : '');
@@ -271,7 +352,6 @@
       return playSuccess(TRANSFER_TYPES.includes(entry.type) ? 'transfer' : 'payment', entry).then(() => _rec.call(this, entry));
     });
   };
-  // Users must not be able to credit their own wallet from the app: the team credits redeemed gift cards.
   window.creditApprovedGiftCard = () => showToast('Your wallet is credited automatically once we redeem your card, and you will get a notification.', 'info');
 
   /* ---------- forgot password: 6-digit email code, then new password ---------- */
@@ -294,21 +374,28 @@
       <button id="nk-fp-reset" type="submit" class="${BTN}">Change Password</button>
       <button id="nk-fp-resend" type="button" class="w-full text-xs font-bold text-nikofy-green dark:text-emerald-400 disabled:opacity-50">Resend code</button>
     </form>`;
-  $('#form-signin').parentNode.appendChild(fp);
-  $('#signin-password').parentNode.insertAdjacentHTML('afterend', '<div class="text-right"><button type="button" id="nk-fp-open" class="text-xs font-bold text-nikofy-green dark:text-emerald-400 hover:underline">Forgot password?</button></div>');
+  const signInForm = $('#form-signin');
+  signInForm?.parentNode?.appendChild(fp);
+  $('#signin-password')?.parentNode?.insertAdjacentHTML('afterend', '<div class="text-right"><button type="button" id="nk-fp-open" class="text-xs font-bold text-nikofy-green dark:text-emerald-400 hover:underline">Forgot password?</button></div>');
   $$('#nk-forgot input[type=password]').forEach(addEye);
 
-  const flip = (el, on) => el.classList.toggle('hidden', !on);
-  $('#nk-fp-open').onclick = () => {
-    flip($('#form-signin'), false); flip(fp, true);
-    const id = $('#signin-identifier').value.trim();
-    if (id.includes('@')) $('#nk-fp-email').value = id;
-  };
-  $('#nk-fp-back').onclick = () => {
-    flip(fp, false); flip($('#form-signin'), true);
-    flip($('#nk-fp-step1'), true); flip($('#nk-fp-step2'), false);
-    $('#nk-fp-sub').textContent = 'Enter your account email and we will send you a 6-digit code.';
-  };
+  const flip = (el, on) => el?.classList.toggle('hidden', !on);
+  const fpOpen = $('#nk-fp-open');
+  if (fpOpen) {
+    fpOpen.onclick = () => {
+      flip(signInForm, false); flip(fp, true);
+      const id = ($('#signin-identifier')?.value || '').trim();
+      if (id.includes('@')) $('#nk-fp-email').value = id;
+    };
+  }
+  const fpBack = $('#nk-fp-back');
+  if (fpBack) {
+    fpBack.onclick = () => {
+      flip(fp, false); flip(signInForm, true);
+      flip($('#nk-fp-step1'), true); flip($('#nk-fp-step2'), false);
+      $('#nk-fp-sub').textContent = 'Enter your account email and we will send you a 6-digit code.';
+    };
+  }
   const _tab = window.switchAuthTab;
   window.switchAuthTab = function (t) { flip(fp, false); flip($('#nk-fp-step1'), true); flip($('#nk-fp-step2'), false); return _tab.call(this, t); };
 
@@ -321,6 +408,7 @@
   let cool;
   function cooldown() {
     const b = $('#nk-fp-resend');
+    if (!b) return;
     let n = 30;
     b.disabled = true; b.textContent = 'Resend code in 30s';
     clearInterval(cool);
@@ -330,84 +418,95 @@
       else b.textContent = `Resend code in ${n}s`;
     }, 1000);
   }
-  $('#nk-fp-step1').onsubmit = async (e) => {
-    e.preventDefault();
-    const email = $('#nk-fp-email').value.trim().toLowerCase();
-    const btn = $('#nk-fp-send');
-    btn.disabled = true; btn.textContent = 'Sending code...';
-    try {
-      await postJson('/api/auth/password/forgot', { email });
-      flip($('#nk-fp-step1'), false); flip($('#nk-fp-step2'), true);
-      $('#nk-fp-sub').textContent = `If an account exists for ${email}, a 6-digit code is on its way. It expires in 10 minutes.`;
-      cooldown();
-      showToast('Check your inbox (and spam) for the 6-digit code.', 'success');
-    } catch (err) { showToast(err.message, 'error'); }
-    finally { btn.disabled = false; btn.textContent = 'Send 6-Digit Code'; }
-  };
-  $('#nk-fp-resend').onclick = async () => {
-    try { await postJson('/api/auth/password/forgot', { email: $('#nk-fp-email').value.trim().toLowerCase() }); cooldown(); showToast('A new code has been sent if the account exists.', 'success'); }
-    catch (err) { showToast(err.message, 'error'); }
-  };
+  const fpStep1 = $('#nk-fp-step1');
+  if (fpStep1) {
+    fpStep1.onsubmit = async (e) => {
+      e.preventDefault();
+      const email = $('#nk-fp-email').value.trim().toLowerCase();
+      const btn = $('#nk-fp-send');
+      btn.disabled = true; btn.textContent = 'Sending code...';
+      try {
+        await postJson('/api/auth/password/forgot', { email });
+        flip(fpStep1, false); flip($('#nk-fp-step2'), true);
+        $('#nk-fp-sub').textContent = `If an account exists for ${email}, a 6-digit code is on its way. It expires in 10 minutes.`;
+        cooldown();
+        showToast('Check your inbox (and spam) for the 6-digit code.', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+      finally { btn.disabled = false; btn.textContent = 'Send 6-Digit Code'; }
+    };
+  }
+  const fpResend = $('#nk-fp-resend');
+  if (fpResend) {
+    fpResend.onclick = async () => {
+      try { await postJson('/api/auth/password/forgot', { email: $('#nk-fp-email').value.trim().toLowerCase() }); cooldown(); showToast('A new code has been sent if the account exists.', 'success'); }
+      catch (err) { showToast(err.message, 'error'); }
+    };
+  }
   const fpMatch = () => {
-    const a = $('#nk-fp-pw').value, b = $('#nk-fp-pw2').value, m = $('#nk-fp-match');
+    const a = $('#nk-fp-pw')?.value || '', b = $('#nk-fp-pw2')?.value || '', m = $('#nk-fp-match');
+    if (!m) return;
     if (!b) { m.textContent = ''; return; }
     m.textContent = a === b ? '✓ Passwords match' : '✗ Passwords do not match';
     m.className = 'text-[11px] mt-1 h-4 font-semibold ' + (a === b ? 'nk-ok' : 'nk-bad');
   };
-  $('#nk-fp-pw').addEventListener('input', fpMatch);
-  $('#nk-fp-pw2').addEventListener('input', fpMatch);
-  $('#nk-fp-step2').onsubmit = async (e) => {
-    e.preventDefault();
-    if ($('#nk-fp-pw').value !== $('#nk-fp-pw2').value) return showToast('Passwords do not match.', 'error');
-    const email = $('#nk-fp-email').value.trim().toLowerCase();
-    const btn = $('#nk-fp-reset');
-    btn.disabled = true; btn.textContent = 'Changing password...';
-    try {
-      await postJson('/api/auth/password/reset', { email, code: $('#nk-fp-code').value.trim(), newPassword: $('#nk-fp-pw').value });
-      ['nk-fp-code', 'nk-fp-pw', 'nk-fp-pw2'].forEach((id) => ($('#' + id).value = ''));
-      $('#nk-fp-back').click();
-      $('#signin-identifier').value = email;
-      $('#signin-password').value = '';
-      showToast('Password changed. Sign in with your new password.', 'success');
-    } catch (err) { showToast(err.message, 'error'); }
-    finally { btn.disabled = false; btn.textContent = 'Change Password'; }
-  };
+  $('#nk-fp-pw')?.addEventListener('input', fpMatch);
+  $('#nk-fp-pw2')?.addEventListener('input', fpMatch);
+  const fpStep2 = $('#nk-fp-step2');
+  if (fpStep2) {
+    fpStep2.onsubmit = async (e) => {
+      e.preventDefault();
+      if ($('#nk-fp-pw').value !== $('#nk-fp-pw2').value) return showToast('Passwords do not match.', 'error');
+      const email = $('#nk-fp-email').value.trim().toLowerCase();
+      const btn = $('#nk-fp-reset');
+      btn.disabled = true; btn.textContent = 'Changing password...';
+      try {
+        await postJson('/api/auth/password/reset', { email, code: $('#nk-fp-code').value.trim(), newPassword: $('#nk-fp-pw').value });
+        ['nk-fp-code', 'nk-fp-pw', 'nk-fp-pw2'].forEach((id) => { const el = $('#' + id); if (el) el.value = ''; });
+        fpBack?.click();
+        if ($('#signin-identifier')) $('#signin-identifier').value = email;
+        if ($('#signin-password')) $('#signin-password').value = '';
+        showToast('Password changed. Sign in with your new password.', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+      finally { btn.disabled = false; btn.textContent = 'Change Password'; }
+    };
+  }
 
   /* ---------- game coin prices (users pay exactly these prices) ---------- */
-  // The app adds 10% on top of baseNgn, so baseNgn is set to price / 1.1 to land on the exact listed price.
   const P = (code, name, price) => ({ code, name, baseNgn: Number((price / 1.1).toFixed(2)) });
-  GAMING_CATALOG.CODM.packs = [
-    P('codm-30-cp', '30 COD Points (CP)', 680),
-    P('codm-80-cp', '80 COD Points (CP)', 1680),
-    P('codm-420-cp', '400–420 COD Points (CP)', 8250),
-    P('codm-880-cp', '880 COD Points (CP)', 16510),
-    P('codm-2400-cp', '2,400 COD Points (CP)', 41010),
-    P('codm-5000-cp', '5,000 COD Points (CP)', 82520),
-  ];
-  GAMING_CATALOG.FREE_FIRE.packs = [
-    P('ff-100-dia', '100 Diamonds', 1590),
-    P('ff-210-dia', '210 Diamonds', 3180),
-    P('ff-530-dia', '530 Diamonds', 7940),
-    P('ff-1080-dia', '1,080 Diamonds', 15870),
-    P('ff-2200-dia', '2,200 Diamonds', 31730),
-  ];
-  GAMING_CATALOG.EFOOTBALL.packs = [
-    P('ef-105-coins', '105 eFootball Coins', 1520),
-    P('ef-315-coins', '315 eFootball Coins', 4530),
-    P('ef-525-coins', '525 eFootball Coins', 7520),
-    P('ef-1050-coins', '1,050 eFootball Coins', 15010),
-    P('ef-2100-coins', '2,100 eFootball Coins', 29020),
-    P('ef-3150-coins', '3,150 eFootball Coins', 41030),
-    P('ef-5250-coins', '5,250 eFootball Coins', 65920),
-    P('ef-10500-coins', '10,500 eFootball Coins', 130050),
-  ];
+  if (window.GAMING_CATALOG) {
+    GAMING_CATALOG.CODM.packs = [
+      P('codm-30-cp', '30 COD Points (CP)', 680),
+      P('codm-80-cp', '80 COD Points (CP)', 1680),
+      P('codm-420-cp', '400–420 COD Points (CP)', 8250),
+      P('codm-880-cp', '880 COD Points (CP)', 16510),
+      P('codm-2400-cp', '2,400 COD Points (CP)', 41010),
+      P('codm-5000-cp', '5,000 COD Points (CP)', 82520),
+    ];
+    GAMING_CATALOG.FREE_FIRE.packs = [
+      P('ff-100-dia', '100 Diamonds', 1590),
+      P('ff-210-dia', '210 Diamonds', 3180),
+      P('ff-530-dia', '530 Diamonds', 7940),
+      P('ff-1080-dia', '1,080 Diamonds', 15870),
+      P('ff-2200-dia', '2,200 Diamonds', 31730),
+    ];
+    GAMING_CATALOG.EFOOTBALL.packs = [
+      P('ef-105-coins', '105 eFootball Coins', 1520),
+      P('ef-315-coins', '315 eFootball Coins', 4530),
+      P('ef-525-coins', '525 eFootball Coins', 7520),
+      P('ef-1050-coins', '1,050 eFootball Coins', 15010),
+      P('ef-2100-coins', '2,100 eFootball Coins', 29020),
+      P('ef-3150-coins', '3,150 eFootball Coins', 41030),
+      P('ef-5250-coins', '5,250 eFootball Coins', 65920),
+      P('ef-10500-coins', '10,500 eFootball Coins', 130050),
+    ];
+  }
   const FROM = { CODM: '₦680', FREE_FIRE: '₦1,590', EFOOTBALL: '₦1,520' };
   $$('.game-showcase-card').forEach((card) => {
     const f = FROM[card.dataset.showcaseGame];
     const el = [...card.querySelectorAll('div')].find((d) => d.textContent.trim().startsWith('From ₦'));
     if (f && el) el.textContent = 'From ' + f;
   });
-  handleGameTitleChange();
+  if (typeof handleGameTitleChange === 'function') handleGameTitleChange();
 
   /* ---------- Assets tab: all crypto lives here ---------- */
   const st2 = document.createElement('style');
@@ -441,7 +540,7 @@
   const qtyDec = (sym) => (SIX_DECIMAL_ASSETS.has(sym) ? 6 : 2);
   function holdings() {
     return Object.keys(ASSET_COINS).map((sym) => {
-      const qty = Number(appState.balances[sym] || 0);
+      const qty = Number(appState.balances?.[sym] || 0);
       const price = mk(sym).price;
       return { sym, qty, value: qty * price, chg: parseFloat(mk(sym).change) || 0, ...ASSET_COINS[sym] };
     });
@@ -477,37 +576,43 @@
       </div>
       <div id="nk-asset-list" class="space-y-2.5"></div>
     </div>`;
-  $('main').appendChild(assetView);
+  $('main')?.appendChild(assetView);
 
-  // Assets button in both navigation bars
   const WALLET = '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/>';
   const dHome = $('.nav-pill[data-nav="home"]');
-  const dBtn = document.createElement('button');
-  dBtn.type = 'button'; dBtn.dataset.nav = 'assets';
-  dBtn.className = 'nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5';
-  dBtn.setAttribute('onclick', "navigateTo('assets')");
-  dBtn.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${WALLET}</svg><span>Assets</span>`;
-  dHome.insertAdjacentElement('afterend', dBtn);
+  if (dHome) {
+    const dBtn = document.createElement('button');
+    dBtn.type = 'button'; dBtn.dataset.nav = 'assets';
+    dBtn.className = 'nav-pill px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 flex flex-col items-center gap-0.5';
+    dBtn.setAttribute('onclick', "navigateTo('assets')");
+    dBtn.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${WALLET}</svg><span>Assets</span>`;
+    dHome.insertAdjacentElement('afterend', dBtn);
+  }
   const mHome = $('.mobile-nav-btn[data-nav="home"]');
-  const mBtn = document.createElement('button');
-  mBtn.type = 'button'; mBtn.dataset.nav = 'assets';
-  mBtn.className = 'mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5';
-  mBtn.setAttribute('onclick', "navigateTo('assets')");
-  mBtn.innerHTML = `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${WALLET}</svg><span>Assets</span>`;
-  mHome.insertAdjacentElement('afterend', mBtn);
-  mHome.parentNode.classList.replace('grid-cols-7', 'grid-cols-8');
+  if (mHome) {
+    const mBtn = document.createElement('button');
+    mBtn.type = 'button'; mBtn.dataset.nav = 'assets';
+    mBtn.className = 'mobile-nav-btn py-1 rounded-xl text-[9px] font-bold text-slate-500 dark:text-slate-400 flex flex-col items-center gap-0.5';
+    mBtn.setAttribute('onclick', "navigateTo('assets')");
+    mBtn.innerHTML = `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${WALLET}</svg><span>Assets</span>`;
+    mHome.insertAdjacentElement('afterend', mBtn);
+    mHome.parentNode?.classList.replace('grid-cols-7', 'grid-cols-8');
+  }
 
-  // Home: the crypto cards move into Assets; Home keeps one summary card
-  [$('#bal-usdt'), $('#bal-btc')].forEach((el) => { const c = el && el.closest('.rounded-3xl'); if (c) c.style.display = 'none'; });
-  const homeGrid = $('#bal-usdt').closest('.grid');
-  const mini = document.createElement('div');
-  mini.className = `${CARD} p-5 sm:col-span-2 flex flex-col justify-between gap-3`;
-  mini.innerHTML = `
-    <div class="flex items-center justify-between"><span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Crypto Assets</span><span class="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">CRYPTO</span></div>
-    <div><div id="nk-home-total" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white"></div><p id="nk-home-pnl" class="text-xs font-bold mt-1"></p></div>
-    <div class="flex items-center justify-between gap-2"><div id="nk-home-dots" class="flex -space-x-1.5"></div>
-      <button type="button" onclick="navigateTo('assets')" class="px-3.5 py-2 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold transition">View Assets &rarr;</button></div>`;
-  homeGrid.appendChild(mini);
+  const balUsdt = $('#bal-usdt');
+  const balBtc = $('#bal-btc');
+  [balUsdt, balBtc].forEach((el) => { const c = el && el.closest('.rounded-3xl'); if (c) c.style.display = 'none'; });
+  const homeGrid = balUsdt?.closest('.grid');
+  if (homeGrid) {
+    const mini = document.createElement('div');
+    mini.className = `${CARD} p-5 sm:col-span-2 flex flex-col justify-between gap-3`;
+    mini.innerHTML = `
+      <div class="flex items-center justify-between"><span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Crypto Assets</span><span class="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">CRYPTO</span></div>
+      <div><div id="nk-home-total" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white"></div><p id="nk-home-pnl" class="text-xs font-bold mt-1"></p></div>
+      <div class="flex items-center justify-between gap-2"><div id="nk-home-dots" class="flex -space-x-1.5"></div>
+        <button type="button" onclick="navigateTo('assets')" class="px-3.5 py-2 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold transition">View Assets &rarr;</button></div>`;
+    homeGrid.appendChild(mini);
+  }
 
   let assetFilter = 'mine';
   let assetQuery = '';
@@ -524,6 +629,7 @@
       });
     }
     const svg = $('#nk-ring');
+    if (!svg) return;
     svg.innerHTML = html;
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       requestAnimationFrame(() => requestAnimationFrame(() => $$('.nk-seg', svg).forEach((c) => {
@@ -550,7 +656,9 @@
     if (assetFilter === 'mine') rows = rows.filter((h) => h.qty > 0);
     if (q) rows = rows.filter((h) => (h.name + ' ' + h.sym).toLowerCase().includes(q));
     rows.sort((a, b) => b.value - a.value);
-    $('#nk-asset-list').innerHTML = rows.length
+    const container = $('#nk-asset-list');
+    if (!container) return;
+    container.innerHTML = rows.length
       ? rows.map((h, i) => rowHtml(h, i, animate)).join('')
       : `<div class="text-center py-10 text-sm text-slate-500 dark:text-slate-400">${assetFilter === 'mine' && !q ? 'You do not hold any crypto yet.<br><button type="button" onclick="openTradeTab(\'buy\')" class="mt-3 px-4 py-2 rounded-xl bg-nikofy-green text-white text-xs font-extrabold">Buy your first coin</button>' : 'No assets match your search.'}</div>`;
   }
@@ -561,18 +669,21 @@
     const up = pnl >= 0;
     const pnlTxt = isBalanceHidden ? '••••' : `${up ? '+' : '-'}${formatNgn(Math.abs(pnl))}`;
     const totalTxt = isBalanceHidden ? '*******' : formatNgn(total);
-    $('#nk-home-total').textContent = totalTxt;
+    if ($('#nk-home-total')) $('#nk-home-total').textContent = totalTxt;
     const hp = $('#nk-home-pnl');
-    hp.textContent = `24h ${pnlTxt}`;
-    hp.className = 'text-xs font-bold mt-1 ' + (up ? 'text-emerald-500' : 'text-rose-500');
-    $('#nk-home-dots').innerHTML = list.filter((h) => h.qty > 0).slice(0, 5)
-      .map((h) => `<span class="w-7 h-7 rounded-full grid place-items-center text-[11px] font-extrabold text-white ring-2 ring-slate-50 dark:ring-nikofy-darkCard" style="background:${h.color}">${h.glyph}</span>`).join('')
-      || '<span class="text-[11px] text-slate-500 dark:text-slate-400">No crypto yet</span>';
-    $('#nk-total').textContent = totalTxt;
-    $('#nk-eye-total').textContent = isBalanceHidden ? '🙈' : '👁️';
+    if (hp) { hp.textContent = `24h ${pnlTxt}`; hp.className = 'text-xs font-bold mt-1 ' + (up ? 'text-emerald-500' : 'text-rose-500'); }
+    if ($('#nk-home-dots')) {
+      $('#nk-home-dots').innerHTML = list.filter((h) => h.qty > 0).slice(0, 5)
+        .map((h) => `<span class="w-7 h-7 rounded-full grid place-items-center text-[11px] font-extrabold text-white ring-2 ring-slate-50 dark:ring-nikofy-darkCard" style="background:${h.color}">${h.glyph}</span>`).join('')
+        || '<span class="text-[11px] text-slate-500 dark:text-slate-400">No crypto yet</span>';
+    }
+    if ($('#nk-total')) $('#nk-total').textContent = totalTxt;
+    if ($('#nk-eye-total')) $('#nk-eye-total').textContent = isBalanceHidden ? '🙈' : '👁️';
     const pill = $('#nk-pnl');
-    pill.className = 'nk-pnl' + (up ? '' : ' down');
-    pill.innerHTML = `<span class="${up ? 'text-emerald-500' : 'text-rose-500'}">24h PNL ${pnlTxt} ${up ? '↗' : '↘'}</span>`;
+    if (pill) {
+      pill.className = 'nk-pnl' + (up ? '' : ' down');
+      pill.innerHTML = `<span class="${up ? 'text-emerald-500' : 'text-rose-500'}">24h PNL ${pnlTxt} ${up ? '↗' : '↘'}</span>`;
+    }
     renderRing(list, total, animate);
     renderAssetList(list, animate);
   }
@@ -581,8 +692,8 @@
     $$('.nk-chip2').forEach((x) => x.classList.toggle('on', x === b));
     refreshAssets(false);
   }));
-  $('#nk-asset-q').addEventListener('input', (e) => { assetQuery = e.target.value; refreshAssets(false); });
-  $('#nk-asset-list').addEventListener('click', (e) => {
+  $('#nk-asset-q')?.addEventListener('input', (e) => { assetQuery = e.target.value; refreshAssets(false); });
+  $('#nk-asset-list')?.addEventListener('click', (e) => {
     const r = e.target.closest('.nk-row');
     if (!r) return;
     openTradeTab('buy');
@@ -594,28 +705,36 @@
   window.navigateTo = function (tab) {
     _navTo.call(this, tab);
     if (tab === 'assets') {
-      appState.ui.activeTab = 'home'; // a page refresh lands on Home
+      appState.ui.activeTab = 'home';
       saveState();
       refreshAssets(true);
       window.scrollTo({ top: 0 });
     }
   };
-  const _syncA = window.syncAllUI;
-  window.syncAllUI = function () { _syncA.apply(this, arguments); try { refreshAssets(false); paintAvatar(); } catch (e) {} };
-  const _mkt = window.renderMarketChart;
-  window.renderMarketChart = function () { _mkt.apply(this, arguments); try { refreshAssets(false); } catch (e) {} };
 
   /* ---------- Profile (view only) inside Settings ---------- */
   const initial = (u) => {
-    const words = String(u.fullName || '').trim().split(/\s+/).filter(Boolean);
+    const words = String(u?.fullName || '').trim().split(/\s+/).filter(Boolean);
     if (words.length) return (words[0][0] + (words[1] ? words[1][0] : '')).toUpperCase();
-    return String(u.username || '?').replace(/^@+/, '').slice(0, 1).toUpperCase();
+    return String(u?.username || '?').replace(/^@+/, '').slice(0, 1).toUpperCase();
   };
-  const pfCard = document.createElement('div');
-  pfCard.className = `${CARD} p-5 flex items-center justify-between gap-3`;
-  pfCard.innerHTML = `<div class="flex items-center gap-3 min-w-0"><div id="nk-avatar-s" class="w-12 h-12 rounded-full bg-nikofy-green text-white grid place-items-center font-extrabold shrink-0"></div><div class="min-w-0"><h3 class="text-base font-extrabold text-slate-900 dark:text-white">My Profile</h3><p class="text-xs text-slate-500 dark:text-slate-400 truncate">Your personal details (view only)</p></div></div><button type="button" id="nk-open-profile" class="px-4 py-2.5 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold transition shrink-0">View Profile</button>`;
-  $('#view-settings > div').prepend(pfCard);
-  function paintAvatar() { $('#nk-avatar-s').textContent = initial(appState.user); }
+  const settingsWrap = $('#view-settings > div');
+  if (settingsWrap) {
+    const pfCard = document.createElement('div');
+    pfCard.className = `${CARD} p-5 flex items-center justify-between gap-3`;
+    pfCard.innerHTML = `<div class="flex items-center gap-3 min-w-0"><div id="nk-avatar-s" class="w-12 h-12 rounded-full bg-nikofy-green text-white grid place-items-center font-extrabold shrink-0"></div><div class="min-w-0"><h3 class="text-base font-extrabold text-slate-900 dark:text-white">My Profile</h3><p class="text-xs text-slate-500 dark:text-slate-400 truncate">Your personal details (view only)</p></div></div><button type="button" id="nk-open-profile" class="px-4 py-2.5 rounded-xl bg-nikofy-green hover:bg-nikofy-greenLight text-white text-xs font-extrabold transition shrink-0">View Profile</button>`;
+    settingsWrap.prepend(pfCard);
+  }
+  function paintAvatar() { const el = $('#nk-avatar-s'); if (el) el.textContent = initial(appState.user); }
+
+  const _sync = window.syncAllUI;
+  window.syncAllUI = function () {
+    _sync.apply(this, arguments);
+    try { decorate(); } catch (e) {}
+    try { refreshAssets(false); paintAvatar(); } catch (e) {}
+  };
+  const _mkt = window.renderMarketChart;
+  window.renderMarketChart = function () { _mkt.apply(this, arguments); try { refreshAssets(false); } catch (e) {} };
 
   const pm = document.createElement('div');
   pm.id = 'modal-profile';
@@ -648,26 +767,15 @@
     $('#nk-pf-user').textContent = handle;
     $('#nk-pf-rows').innerHTML = rows.map(([k, v]) => `<div class="flex justify-between gap-4 px-4 py-3"><span class="text-slate-500 dark:text-slate-400 shrink-0">${k}</span><span class="font-semibold text-slate-900 dark:text-white text-right break-all">${v ? esc(v) : '—'}</span></div>`).join('');
   }
-  $('#nk-open-profile').onclick = async () => {
-    fillProfile(appState.user);
-    pm.classList.remove('hidden');
-    const d = await api('/api/me').catch(() => ({}));
-    if (d && d.ok && d.user) fillProfile(d.user);
-  };
-
-  /* ---------- sign out: clear this device's session and go back to the home page ---------- */
-  window.signOutUser = function () {
-    try { stopP2pQrCamera(); } catch (e) {}
-    const keepTheme = appState.theme;
-    appState.authenticated = false;
-    appState.authToken = '';
-    try {
-      // wipe balances, profile and ledger from this device; keep only the light/dark choice
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme: keepTheme }));
-      sessionStorage.removeItem('nikofy_sales_admin_token');
-    } catch (e) {}
-    location.replace('index.html'); // replace, so the Back button cannot return to the app
-  };
+  const openProfileBtn = $('#nk-open-profile');
+  if (openProfileBtn) {
+    openProfileBtn.onclick = async () => {
+      fillProfile(appState.user);
+      pm.classList.remove('hidden');
+      const d = await api('/api/me').catch(() => ({}));
+      if (d && d.ok && d.user) fillProfile(d.user);
+    };
+  }
 
   /* ---------- hide developer / demo parts from customers ---------- */
   ['nikofy-api-status', 'bill-api-diagnostic', 'bills-api-badge', 'bill-variations-status'].forEach((id) => {
@@ -683,7 +791,6 @@
   const mode = new URLSearchParams(location.search).get('mode');
   if (mode === 'signup' && !appState.authenticated) switchAuthTab('signup');
   if (/\/app\.html$/.test(location.pathname)) {
-    // only shorten the address if this host really serves the app at /app (so a refresh never breaks)
     _f('/app').then((r) => r.ok ? r.text() : '').then((t) => {
       if (t.includes('id="auth-screen"')) history.replaceState(null, '', location.pathname.replace(/app\.html$/, 'app'));
     }).catch(() => {});
