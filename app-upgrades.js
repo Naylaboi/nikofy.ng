@@ -655,6 +655,20 @@
     if (d && d.ok && d.user) fillProfile(d.user);
   };
 
+  /* ---------- sign out: clear this device's session and go back to the home page ---------- */
+  window.signOutUser = function () {
+    try { stopP2pQrCamera(); } catch (e) {}
+    const keepTheme = appState.theme;
+    appState.authenticated = false;
+    appState.authToken = '';
+    try {
+      // wipe balances, profile and ledger from this device; keep only the light/dark choice
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme: keepTheme }));
+      sessionStorage.removeItem('nikofy_sales_admin_token');
+    } catch (e) {}
+    location.replace('index.html'); // replace, so the Back button cannot return to the app
+  };
+
   /* ---------- hide developer / demo parts from customers ---------- */
   ['nikofy-api-status', 'bill-api-diagnostic', 'bills-api-badge', 'bill-variations-status'].forEach((id) => {
     const el = document.getElementById(id);
