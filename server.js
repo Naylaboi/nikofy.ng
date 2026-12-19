@@ -109,6 +109,7 @@ function createRateLimiter({ windowMs, max, keyPrefix }) {
 
 const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'auth' });
 const adminUnlockLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 15, keyPrefix: 'admin-unlock' });
+const moneyLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, keyPrefix: 'money' });
 
 // Step 5: Base64 image payload guards
 const MAX_IMAGE_CHARS = 2_500_000; // ~1.8 MB base64 string cap
@@ -125,46 +126,89 @@ function validateImagePayload(img, label) {
   return null;
 }
 
-// Idempotency: a repeated POST with the same Idempotency-Key replays the first
-// successful response instead of repeating a money action. Failed (4xx/5xx)
-// attempts are not stored, so users can correct a mistake and retry.
+function hashRequestBody(body) {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(body || {}))
+    .digest('hex');
+}
+
+function hashOtpCode(code) {
+  return crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(String(code || '').trim())
+    .digest('hex');
+}
+
+// Idempotency middleware with body-hash check and strict JWT validation
 app.use(async (req, res, next) => {
-  const key = String(req.headers['idempotency-key'] || '').slice(0, 120);
+  const key = String(req.headers['idempotency-key'] || '').trim().slice(0, 120);
   if (req.method !== 'POST' || !key) return next();
-  let userId;
-  try {
-    const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    userId = jwt.verify(tok, JWT_SECRET).userId;
-  } catch (_) {
-    return next();
+
+  const authHeader = String(req.headers.authorization || '');
+  const tok = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  let userId = null;
+  if (tok) {
+    try {
+      userId = jwt.verify(tok, JWT_SECRET).userId;
+    } catch (_) {
+      return res.status(401).json({ ok: false, error: 'Invalid or expired session token.' });
+    }
   }
+  if (!userId) return next();
+
   const path = req.path.slice(0, 160);
+  const bodyHash = hashRequestBody(req.body);
+
   try {
     const ins = await pool.query(
-      `INSERT INTO idempotency_keys (user_id, idem_key, path) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING 1`,
-      [userId, key, path]
+      `INSERT INTO idempotency_keys (user_id, idem_key, path, response_json)
+       VALUES ($1, $2, $3, $4::jsonb)
+       ON CONFLICT DO NOTHING
+       RETURNING 1`,
+      [userId, key, path, JSON.stringify({ __inflight: true, __bodyHash: bodyHash })]
     );
+
     if (!ins.rowCount) {
       const { rows } = await pool.query(
-        `SELECT status_code, response_json FROM idempotency_keys WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
+        `SELECT status_code, response_json
+         FROM idempotency_keys
+         WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
         [userId, key, path]
       );
-      if (rows[0]?.response_json) return res.status(rows[0].status_code || 200).json(rows[0].response_json);
+      const stored = rows[0]?.response_json;
+      if (stored && stored.__bodyHash && stored.__bodyHash !== bodyHash) {
+        return res.status(422).json({
+          ok: false,
+          error: 'Idempotency-Key reused with a different request payload.',
+        });
+      }
+      if (stored && !stored.__inflight) {
+        const cleanBody = { ...stored };
+        delete cleanBody.__bodyHash;
+        return res.status(rows[0].status_code || 200).json(cleanBody);
+      }
       return res.status(409).json({ ok: false, error: 'This request is already being processed.' });
     }
+
     const origJson = res.json.bind(res);
     res.json = (body) => {
       const q = res.statusCode >= 400
-        ? pool.query(`DELETE FROM idempotency_keys WHERE user_id = $1 AND idem_key = $2 AND path = $3`, [userId, key, path])
+        ? pool.query(
+            `DELETE FROM idempotency_keys WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
+            [userId, key, path]
+          )
         : pool.query(
-            `UPDATE idempotency_keys SET status_code = $4, response_json = $5 WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
-            [userId, key, path, res.statusCode, JSON.stringify(body)]
+            `UPDATE idempotency_keys
+             SET status_code = $4, response_json = $5::jsonb
+             WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
+            [userId, key, path, res.statusCode, JSON.stringify({ ...body, __bodyHash: bodyHash })]
           );
       q.catch(() => {});
       return origJson(body);
     };
     return next();
-  } catch (err) {
+  } catch (_) {
     return next();
   }
 });
@@ -284,14 +328,15 @@ async function initDatabase() {
       id SERIAL PRIMARY KEY,
       email VARCHAR(255) NOT NULL,
       purpose VARCHAR(32) NOT NULL,
-      code VARCHAR(6) NOT NULL,
+      code VARCHAR(16),
+      code_hash TEXT,
       expires_at TIMESTAMP NOT NULL,
       used BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
 
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS purpose VARCHAR(32) NOT NULL DEFAULT 'LOGIN';
-    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS code VARCHAR(6);
+    ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS code VARCHAR(16);
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS code_hash TEXT;
     ALTER TABLE email_otps ALTER COLUMN code_hash DROP NOT NULL;
     ALTER TABLE email_otps ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
@@ -551,6 +596,37 @@ async function ensureDefaultWallets(client, userId) {
       [userId, asset]
     );
   }
+}
+
+async function lockWalletsDeterministic(client, locks) {
+  const seen = new Set();
+  const normalized = [];
+  for (const l of locks) {
+    const userId = Number(l.userId);
+    const asset = String(l.asset || '').trim().toUpperCase();
+    if (!Number.isInteger(userId) || userId <= 0 || !asset) continue;
+    const key = `${userId}:${asset}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    normalized.push({ userId, asset, key });
+  }
+  normalized.sort((a, b) => (a.userId - b.userId) || a.asset.localeCompare(b.asset));
+
+  const map = new Map();
+  for (const l of normalized) {
+    const { rows } = await client.query(
+      `SELECT COALESCE(balance_minor, minor_unit, 0)::bigint AS balance_minor
+       FROM wallets
+       WHERE user_id = $1 AND UPPER(asset) = $2
+       FOR UPDATE`,
+      [l.userId, l.asset]
+    );
+    if (!rows.length) {
+      throw new Error(`Wallet not found for user ${l.userId} (${l.asset}).`);
+    }
+    map.set(l.key, Number(rows[0].balance_minor));
+  }
+  return map;
 }
 
 async function setWalletBalanceMinor(client, userId, asset, deltaMinor) {
@@ -876,7 +952,7 @@ app.get('/api/ledger', authRequired, async (req, res) => {
 });
 
 // ============================================================================
-// AUTH (REGISTER, LOGIN, LOGOUT & 6-DIGIT EMAIL OTP)
+// AUTH (REGISTER, LOGIN, LOGOUT & HASHED 6-DIGIT EMAIL OTP)
 // ============================================================================
 async function handleRegister(req, res) {
   const email = String(req.body?.email || '').trim().toLowerCase();
@@ -968,6 +1044,7 @@ async function handleSendOtp(req, res) {
   }
 
   const code = String(crypto.randomInt(100000, 1000000));
+  const codeHash = hashOtpCode(code);
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
   try {
@@ -1004,8 +1081,9 @@ async function handleSendOtp(req, res) {
     }
 
     await pool.query(
-      `INSERT INTO email_otps (email, purpose, code, expires_at, signup_json, pw_verified) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [email, purpose, code, expiresAt, signupJson ? JSON.stringify(signupJson) : null, req.pwVerified === true]
+      `INSERT INTO email_otps (email, purpose, code, code_hash, expires_at, signup_json, pw_verified)
+       VALUES ($1, $2, 'HASHED', $3, $4, $5, $6)`,
+      [email, purpose, codeHash, expiresAt, signupJson ? JSON.stringify(signupJson) : null, req.pwVerified === true]
     );
 
     let emailSent = false;
@@ -1048,31 +1126,48 @@ async function handleVerifyOtp(req, res) {
     return res.status(400).json({ ok: false, error: 'Email and 6-digit OTP code are required.' });
   }
 
+  const expectedHash = hashOtpCode(code);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rows: otpRows } = await client.query(
-      `SELECT id, signup_json, pw_verified FROM email_otps
-       WHERE email = $1 AND purpose = $2 AND code = $3 AND used = FALSE AND expires_at > NOW()
-       ORDER BY id DESC LIMIT 1`,
-      [email, purpose, code]
+      `SELECT id, code, code_hash, attempts, signup_json, pw_verified FROM email_otps
+       WHERE email = $1 AND purpose = $2 AND used = FALSE AND expires_at > NOW()
+       ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+      [email, purpose]
     );
     if (!otpRows.length) {
       await client.query('ROLLBACK');
       return res.status(400).json({ ok: false, error: 'Invalid or expired 6-digit OTP code.' });
     }
 
-    if (!otpRows[0].signup_json && !otpRows[0].pw_verified) {
+    const otp = otpRows[0];
+    if (otp.attempts >= 5) {
+      await client.query(`UPDATE email_otps SET used = TRUE WHERE id = $1`, [otp.id]);
+      await client.query('COMMIT');
+      return res.status(429).json({ ok: false, error: 'Too many incorrect attempts. Please request a new code.' });
+    }
+
+    const validOtp = otp.code_hash
+      ? safeEqualPasscode(otp.code_hash, expectedHash)
+      : safeEqualPasscode(otp.code, code);
+    if (!validOtp) {
+      await client.query(`UPDATE email_otps SET attempts = attempts + 1 WHERE id = $1`, [otp.id]);
+      await client.query('COMMIT');
+      return res.status(400).json({ ok: false, error: 'Invalid or expired 6-digit OTP code.' });
+    }
+
+    if (!otp.signup_json && !otp.pw_verified) {
       await client.query('ROLLBACK');
       return res.status(403).json({ ok: false, error: 'Please sign in with your email and password first.' });
     }
 
-    await client.query(`UPDATE email_otps SET used = TRUE WHERE id = $1`, [otpRows[0].id]);
+    await client.query(`UPDATE email_otps SET used = TRUE WHERE id = $1`, [otp.id]);
 
     let { rows: userRows } = await client.query(`SELECT * FROM users WHERE LOWER(email) = $1`, [email]);
     let user = userRows[0];
 
-    const su = otpRows[0].signup_json || null;
+    const su = otp.signup_json || null;
     let isNewUser = false;
     if (!user && su) {
       const { rows: clash } = await client.query(`SELECT id FROM users WHERE LOWER(username) = $1 LIMIT 1`, [su.username]);
@@ -1271,10 +1366,11 @@ app.post('/api/auth/password/forgot', authLimiter, async (req, res) => {
     if (recent[0].n >= 3) return res.json(generic);
 
     const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = hashOtpCode(code);
     await pool.query(`UPDATE email_otps SET used = TRUE WHERE email = $1 AND purpose = 'PWRESET' AND used = FALSE`, [email]);
     await pool.query(
-      `INSERT INTO email_otps (email, purpose, code, expires_at) VALUES ($1, 'PWRESET', $2, $3)`,
-      [email, code, new Date(Date.now() + 10 * 60 * 1000)]
+      `INSERT INTO email_otps (email, purpose, code, code_hash, expires_at) VALUES ($1, 'PWRESET', 'HASHED', $2, $3)`,
+      [email, codeHash, new Date(Date.now() + 10 * 60 * 1000)]
     );
 
     if (process.env.SENDGRID_API_KEY && process.env.SENDGRID_FROM_EMAIL) {
@@ -1307,11 +1403,12 @@ app.post('/api/auth/password/reset', authLimiter, async (req, res) => {
     return res.status(400).json({ ok: false, error: 'New password must be at least 6 characters.' });
   }
 
+  const expectedHash = hashOtpCode(code);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      `SELECT id, code, attempts FROM email_otps
+      `SELECT id, code, code_hash, attempts FROM email_otps
        WHERE email = $1 AND purpose = 'PWRESET' AND used = FALSE AND expires_at > NOW()
        ORDER BY id DESC LIMIT 1 FOR UPDATE`,
       [email]
@@ -1326,7 +1423,10 @@ app.post('/api/auth/password/reset', authLimiter, async (req, res) => {
       await client.query('COMMIT');
       return res.status(429).json({ ok: false, error: 'Too many incorrect attempts. Please request a new code.' });
     }
-    if (!safeEqualPasscode(otp.code, code)) {
+    const validOtp = otp.code_hash
+      ? safeEqualPasscode(otp.code_hash, expectedHash)
+      : safeEqualPasscode(otp.code, code);
+    if (!validOtp) {
       await client.query(`UPDATE email_otps SET attempts = attempts + 1 WHERE id = $1`, [otp.id]);
       await client.query('COMMIT');
       return res.status(400).json({ ok: false, error: 'Incorrect code. Please check and try again.' });
@@ -1641,7 +1741,7 @@ async function handleTradeExecute(req, res) {
   const side = String(req.body?.side || '').toUpperCase();
   const asset = String(req.body?.asset || '').toUpperCase();
   const rateNgn = Number(req.body?.rateNgn || 0);
-  if (!['BUY', 'SELL'].includes(side) || !asset || !(rateNgn > 0)) {
+  if (!['BUY', 'SELL'].includes(side) || !asset || !Number.isFinite(rateNgn) || !(rateNgn > 0)) {
     return res.status(400).json({ ok: false, error: 'Invalid trade parameters.' });
   }
 
@@ -1649,6 +1749,10 @@ async function handleTradeExecute(req, res) {
   try {
     await client.query('BEGIN');
     await ensureDefaultWallets(client, req.userId);
+    await lockWalletsDeterministic(client, [
+      { userId: req.userId, asset: 'NGN' },
+      { userId: req.userId, asset },
+    ]);
 
     const { rows: uRows } = await client.query(
       `SELECT account_status FROM users WHERE id = $1 FOR UPDATE`,
@@ -1664,9 +1768,9 @@ async function handleTradeExecute(req, res) {
     const ref = makeRef('TRD');
 
     if (side === 'BUY') {
-      const ngnAmount = Number(req.body?.ngnAmount || 0);
+      const ngnAmount = Number(req.body?.ngnAmount);
       const ngnMinor = toSafeMinor(ngnAmount, 100);
-      if (!ngnMinor) {
+      if (!Number.isFinite(ngnAmount) || ngnAmount <= 0 || !ngnMinor) {
         await client.query('ROLLBACK');
         return res.status(400).json({ ok: false, error: 'Invalid NGN amount.' });
       }
@@ -1709,9 +1813,9 @@ async function handleTradeExecute(req, res) {
       await client.query('COMMIT');
       return res.json({ ok: true, reference: ref, cryptoCredited, wallets });
     } else {
-      const cryptoAmount = Number(req.body?.cryptoAmount || 0);
+      const cryptoAmount = Number(req.body?.cryptoAmount);
       const cryptoMinor = toSafeMinor(cryptoAmount, scale);
-      if (!cryptoMinor) {
+      if (!Number.isFinite(cryptoAmount) || cryptoAmount <= 0 || !cryptoMinor) {
         await client.query('ROLLBACK');
         return res.status(400).json({ ok: false, error: 'Invalid crypto amount.' });
       }
@@ -1762,8 +1866,8 @@ async function handleTradeExecute(req, res) {
   }
 }
 
-app.post('/api/trade/execute', authRequired, handleTradeExecute);
-app.post('/api/trade/crypto', authRequired, handleTradeExecute);
+app.post('/api/trade/execute', authRequired, moneyLimiter, handleTradeExecute);
+app.post('/api/trade/crypto', authRequired, moneyLimiter, handleTradeExecute);
 
 // Paystack server-side verification parked as the final step after test mode.
 app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authRequired, async (req, res) => {
@@ -1777,6 +1881,7 @@ app.post(['/api/deposits/ngn/paystack/verify', '/api/ngn/deposit/verify'], authR
   try {
     await client.query('BEGIN');
     await ensureDefaultWallets(client, req.userId);
+    await lockWalletsDeterministic(client, [{ userId: req.userId, asset: 'NGN' }]);
 
     const existing = await client.query(`SELECT id FROM ledger_entries WHERE reference = $1`, [reference]);
     if (existing.rows.length) {
@@ -1917,6 +2022,10 @@ async function handleP2pTransfer(req, res) {
 
     await ensureDefaultWallets(client, req.userId);
     await ensureDefaultWallets(client, recipient.id);
+    await lockWalletsDeterministic(client, [
+      { userId: req.userId, asset },
+      { userId: recipient.id, asset },
+    ]);
 
     const scale = getAssetScale(asset);
     const minor = toSafeMinor(amount, scale);
@@ -2018,8 +2127,8 @@ async function handleP2pTransfer(req, res) {
   }
 }
 
-app.post('/api/p2p/transfer', authRequired, handleP2pTransfer);
-app.post('/api/p2p/send', authRequired, handleP2pTransfer);
+app.post('/api/p2p/transfer', authRequired, moneyLimiter, handleP2pTransfer);
+app.post('/api/p2p/send', authRequired, moneyLimiter, handleP2pTransfer);
 
 app.get('/api/bank/resolve', authRequired, async (req, res) => {
   const accountNumber = String(req.query?.account_number || '').replace(/\D/g, '').slice(0, 10);
@@ -2110,6 +2219,8 @@ async function handleNgnWithdrawal(req, res) {
     }
 
     await ensureDefaultWallets(client, req.userId);
+    await lockWalletsDeterministic(client, [{ userId: req.userId, asset: 'NGN' }]);
+
     const debit = await setWalletBalanceMinor(client, req.userId, 'NGN', -totalMinor);
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
@@ -2164,7 +2275,12 @@ async function handleNgnWithdrawal(req, res) {
   }
 }
 
-app.post(['/api/withdrawals/ngn', '/api/ngn/withdraw', '/api/withdrawals/bank', '/api/bank/withdraw'], authRequired, handleNgnWithdrawal);
+app.post(
+  ['/api/withdrawals/ngn', '/api/ngn/withdraw', '/api/withdrawals/bank', '/api/bank/withdraw'],
+  authRequired,
+  moneyLimiter,
+  handleNgnWithdrawal
+);
 
 async function handleExternalDepositAddress(req, res) {
   const asset = String(req.body?.asset || 'USDT').toUpperCase();
@@ -2182,7 +2298,7 @@ async function handleExternalDepositAddress(req, res) {
 app.post('/api/crypto/external/address', authRequired, handleExternalDepositAddress);
 app.post('/api/crypto/external/deposit-address', authRequired, handleExternalDepositAddress);
 
-app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, async (req, res) => {
+app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, moneyLimiter, async (req, res) => {
   const {
     asset,
     network,
@@ -2199,14 +2315,22 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
   const finalTotp = totpCode || code || totp || '';
   const sym = String(asset || 'USDT').toUpperCase();
   const dest = String(destinationAddress || toAddress || '').trim();
-  const totalMinor =
-    amountMinor !== undefined
-      ? Number(amountMinor) + Number(gasFeeMinor || 0)
-      : Math.round(Number(amountUsd || 0) * 100);
+  const rawAmtMinor = amountMinor !== undefined ? Number(amountMinor) : Math.round(Number(amountUsd || 0) * 100);
+  const rawGasMinor = gasFeeMinor === undefined ? 0 : Number(gasFeeMinor);
 
-  if (!dest || !Number.isSafeInteger(totalMinor) || !(totalMinor > 0)) {
-    return res.status(400).json({ ok: false, error: 'Destination address and positive amount required.' });
+  if (
+    !dest ||
+    !Number.isSafeInteger(rawAmtMinor) ||
+    rawAmtMinor <= 0 ||
+    !Number.isSafeInteger(rawGasMinor) ||
+    rawGasMinor < 0
+  ) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Destination address, positive amount, and non-negative fee required.',
+    });
   }
+  const totalMinor = rawAmtMinor + rawGasMinor;
 
   const client = await pool.connect();
   try {
@@ -2226,6 +2350,10 @@ app.post(['/api/crypto/external/send', '/api/crypto/withdraw'], authRequired, as
     }
 
     await ensureDefaultWallets(client, req.userId);
+    const locks = [{ userId: req.userId, asset: sym }];
+    if (sym === 'USDC') locks.push({ userId: req.userId, asset: 'USDT' });
+    await lockWalletsDeterministic(client, locks);
+
     let debit = await setWalletBalanceMinor(client, req.userId, sym, -totalMinor);
     let chargedAsset = sym;
     if (debit.rowCount === 0 && sym === 'USDC') {
@@ -2343,7 +2471,7 @@ async function dispatchVtpassBill({ serviceID, billersCode, variationCode, amoun
   };
 }
 
-app.post('/api/bills/pay', authRequired, async (req, res) => {
+app.post('/api/bills/pay', authRequired, moneyLimiter, async (req, res) => {
   const {
     category,
     provider,
@@ -2357,11 +2485,11 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
     amountNgn,
     passcode,
   } = req.body || {};
-  const amt = Number(amountNgn || 0);
+  const amt = Number(amountNgn);
   const resolvedCustomer = String(customerId || billersCode || '').trim();
   const resolvedServiceId = String(serviceID || provider || '').trim().toLowerCase();
-  if (!category || !resolvedServiceId || !resolvedCustomer || !(amt > 0)) {
-    return res.status(400).json({ ok: false, error: 'Bill category, provider, account/phone, and amount required.' });
+  if (!category || !resolvedServiceId || !resolvedCustomer || !Number.isFinite(amt) || !(amt > 0)) {
+    return res.status(400).json({ ok: false, error: 'Bill category, provider, account/phone, and positive amount required.' });
   }
 
   const client = await pool.connect();
@@ -2374,6 +2502,8 @@ app.post('/api/bills/pay', authRequired, async (req, res) => {
     }
 
     await ensureDefaultWallets(client, req.userId);
+    await lockWalletsDeterministic(client, [{ userId: req.userId, asset: 'NGN' }]);
+
     const minor = toSafeMinor(amt, 100);
     if (!minor) {
       await client.query('ROLLBACK');
@@ -2531,7 +2661,7 @@ const GAME_PACK_PRICES = {
   'rbx-400': 9460, 'rbx-800': 18480, 'rbx-1700': 37950,
 };
 
-app.post('/api/gaming/topup', authRequired, async (req, res) => {
+app.post('/api/gaming/topup', authRequired, moneyLimiter, async (req, res) => {
   const { gameCode, packCode, packName, playerId, serverId, passcode } = req.body || {};
   const listedPrice = GAME_PACK_PRICES[String(packCode || '')];
   if (!listedPrice) {
@@ -2560,6 +2690,8 @@ app.post('/api/gaming/topup', authRequired, async (req, res) => {
     }
 
     await ensureDefaultWallets(client, req.userId);
+    await lockWalletsDeterministic(client, [{ userId: req.userId, asset: 'NGN' }]);
+
     const debit = await setWalletBalanceMinor(client, req.userId, 'NGN', -totalMinor);
     if (debit.rowCount === 0) {
       await client.query('ROLLBACK');
