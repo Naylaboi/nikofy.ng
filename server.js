@@ -68,6 +68,47 @@ app.use((err, req, res, next) => {
 
 app.use(express.json({ limit: '15mb' }));
 
+// Baseline HTTP security headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// Lightweight IP + route rate limiter
+const RATE_BUCKETS = new Map();
+
+function createRateLimiter({ windowMs, max, keyPrefix }) {
+  return (req, res, next) => {
+    const ip = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
+    const bucketKey = `${keyPrefix}:${ip}`;
+    const now = Date.now();
+    const entry = RATE_BUCKETS.get(bucketKey);
+
+    if (!entry || entry.resetAt <= now) {
+      RATE_BUCKETS.set(bucketKey, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+
+    if (entry.count >= max) {
+      const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({ ok: false, error: 'Too many requests. Please wait and try again.' });
+    }
+
+    entry.count += 1;
+    return next();
+  };
+}
+
+const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'auth' });
+const adminUnlockLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 15, keyPrefix: 'admin-unlock' });
+
 // Idempotency: a repeated POST with the same Idempotency-Key replays the first
 // successful response instead of repeating a money action. Failed (4xx/5xx)
 // attempts are not stored, so users can correct a mistake and retry.
@@ -1155,15 +1196,15 @@ async function handleLoginInitiate(req, res) {
 }
 
 app.post('/api/auth/register', handleRegister);
-app.post('/api/auth/register/initiate', handleSendOtp);
-app.post('/api/auth/register/verify-otp', handleVerifyOtp);
-app.post('/api/auth/login', handleLogin);
-app.post('/api/auth/login/initiate', handleLoginInitiate);
-app.post('/api/auth/login/verify-otp', handleVerifyOtp);
-app.post('/api/auth/otp/send', handleSendOtp);
-app.post('/api/auth/otp/verify', handleVerifyOtp);
+app.post('/api/auth/register/initiate', authLimiter, handleSendOtp);
+app.post('/api/auth/register/verify-otp', authLimiter, handleVerifyOtp);
+app.post('/api/auth/login', authLimiter, handleLogin);
+app.post('/api/auth/login/initiate', authLimiter, handleLoginInitiate);
+app.post('/api/auth/login/verify-otp', authLimiter, handleVerifyOtp);
+app.post('/api/auth/otp/send', authLimiter, handleSendOtp);
+app.post('/api/auth/otp/verify', authLimiter, handleVerifyOtp);
 
-app.post('/api/auth/password/forgot', async (req, res) => {
+app.post('/api/auth/password/forgot', authLimiter, async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   if (!email || !email.includes('@')) {
     return res.status(400).json({ ok: false, error: 'Enter a valid email address.' });
@@ -1206,7 +1247,7 @@ app.post('/api/auth/password/forgot', async (req, res) => {
   }
 });
 
-app.post('/api/auth/password/reset', async (req, res) => {
+app.post('/api/auth/password/reset', authLimiter, async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const code = String(req.body?.code || '').trim();
   const newPassword = String(req.body?.newPassword || '');
@@ -2470,7 +2511,7 @@ function ledgerNgnValueSql(alias = 'l') {
   `;
 }
 
-app.post('/api/admin/unlock', async (req, res) => {
+app.post('/api/admin/unlock', adminUnlockLimiter, async (req, res) => {
   try {
     const clientIp = String(req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
     const lockRec = ADMIN_FAIL_MAP.get(clientIp);
