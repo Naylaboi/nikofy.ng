@@ -36,7 +36,36 @@ const pool = new Pool({
       : { rejectUnauthorized: false },
 });
 
-app.use(cors({ origin: true, credentials: true }));
+const DEFAULT_ORIGINS = [
+  'https://nikofy.ng',
+  'https://www.nikofy.ng',
+  'http://localhost:3000',
+  'http://localhost:5173',
+];
+const envOrigins = String(process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const allowedOrigins = new Set(envOrigins.length ? envOrigins : DEFAULT_ORIGINS);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.has(origin)) return callback(null, true);
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
+    credentials: true,
+  })
+);
+
+app.use((err, req, res, next) => {
+  if (err && String(err.message || '').startsWith('CORS blocked')) {
+    return res.status(403).json({ ok: false, error: 'Origin not allowed by CORS policy.' });
+  }
+  return next(err);
+});
+
 app.use(express.json({ limit: '15mb' }));
 
 // Idempotency: a repeated POST with the same Idempotency-Key replays the first
