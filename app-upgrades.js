@@ -617,7 +617,7 @@
     });
   }
 
-  async function syncStarterQuotes() {
+  let syncStarterQuotes = async function () {
     try {
       const d = await api('/api/markets/quotes');
       if (!d?.ok || !d.quotes || typeof MARKET_COINS === 'undefined') return;
@@ -630,7 +630,7 @@
       }
       refreshAssets(false);
     } catch (_) {}
-  }
+  };
 
   const ICON = (p) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
   const CARD = 'bg-slate-50 dark:bg-nikofy-darkCard border border-slate-200 dark:border-nikofy-darkBorder rounded-3xl';
@@ -1063,6 +1063,44 @@
       if (t.includes('id="auth-screen"')) history.replaceState(null, '', location.pathname.replace(/app\.html$/, 'app'));
     }).catch(() => {});
   }
+
+  /* ---------- Home Live Crypto Market: include TRX, LTC, DOGE + live quotes ---------- */
+  const EXTRA_MARKET_COINS = ['TRX', 'LTC', 'DOGE'];
+  function ensureMarketCoinButtons() {
+    const host = $$('#view-home button').find((b) => b.textContent.trim() === 'SOL')?.parentElement;
+    if (!host) return;
+    EXTRA_MARKET_COINS.forEach((sym) => {
+      if ([...host.children].some((el) => el.textContent.trim() === sym)) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = sym;
+      btn.className = host.firstElementChild?.className || 'px-2.5 py-1 rounded-lg text-xs font-bold';
+      btn.addEventListener('click', () => {
+        if (typeof selectMarketCoin === 'function') selectMarketCoin(sym);
+        syncStarterQuotes().then(() => {
+          if (typeof renderMarketChart === 'function') renderMarketChart(sym);
+        });
+      });
+      host.appendChild(btn);
+    });
+  }
+
+  const _origSyncStarterQuotes = syncStarterQuotes;
+  syncStarterQuotes = async function () {
+    await _origSyncStarterQuotes();
+    ensureMarketCoinButtons();
+    try {
+      const d = await api('/api/markets/tickers');
+      if (d?.ok && d.tickers && typeof MARKET_COINS !== 'undefined') {
+        for (const [sym, t] of Object.entries(d.tickers)) {
+          if (!MARKET_COINS[sym]) continue;
+          if (Number(t.ngn) > 0) MARKET_COINS[sym].price = Number(t.ngn);
+          if (t.change24h !== undefined) MARKET_COINS[sym].change = String(t.change24h);
+        }
+        refreshAssets(false);
+      }
+    } catch (_) {}
+  };
 
   if (appState.authenticated) {
     syncAllUI();
