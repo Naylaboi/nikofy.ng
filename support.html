@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nikofy Support Desk</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            nikofy: { green: '#059669', darkBg: '#060e1a', darkCard: '#0f172a', darkBorder: '#1e293b' }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-4 sm:p-8">
+  <div class="max-w-4xl mx-auto space-y-6">
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div>
+        <p class="text-[11px] font-extrabold uppercase tracking-widest text-emerald-400">Nikofy.ng • Internal Desk</p>
+        <h1 class="text-2xl font-extrabold">Customer Support Ticket Lookup</h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="auth-status" class="text-xs px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Locked</span>
+        <button id="lock-btn" type="button" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700">Lock</button>
+      </div>
+    </header>
+
+    <!-- Support / Admin Session Unlock -->
+    <section id="unlock-card" class="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
+      <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-400">Agent Access</h2>
+      <form id="unlock-form" class="grid sm:grid-cols-3 gap-3">
+        <input id="api-base" type="url" value="" placeholder="API Base URL (optional, defaults to same origin)"
+          class="bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-emerald-500" />
+        <input id="support-token" type="password" required placeholder="Support / Admin Bearer Token"
+          class="bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-emerald-500" />
+        <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl px-4 py-2.5 text-sm">
+          Unlock Desk
+        </button>
+      </form>
+      <p class="text-xs text-slate-400">Tip: if your team already unlocked on <code class="text-slate-200">/adminpanel</code> in this browser tab, you can also paste that session token here.</p>
+    </section>
+
+    <!-- Ticket Lookup -->
+    <section id="lookup-card" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-5">
+      <form id="lookup-form" class="flex flex-col sm:flex-row gap-3">
+        <input id="ticket-input" type="text" required placeholder="Enter Ticket ID (e.g. NKF-2026-84920)"
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm font-mono uppercase outline-none focus:border-emerald-500" />
+        <button type="submit" id="lookup-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl px-6 py-3 text-sm">
+          Lookup Ticket
+        </button>
+      </form>
+      <p id="lookup-error" class="hidden text-sm text-rose-400 font-semibold"></p>
+
+      <div id="ticket-result" class="hidden space-y-5">
+        <div class="grid sm:grid-cols-3 gap-4">
+          <div class="bg-slate-950 border border-slate-800 rounded-2xl p-4">
+            <p class="text-[11px] uppercase text-slate-400 font-bold">Ticket</p>
+            <p id="res-ticket-id" class="text-lg font-extrabold font-mono text-emerald-400 mt-1"></p>
+            <p id="res-status" class="text-xs text-slate-300 mt-1"></p>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-2xl p-4 sm:col-span-2">
+            <p class="text-[11px] uppercase text-slate-400 font-bold">Account Details</p>
+            <dl id="res-account" class="grid sm:grid-cols-2 gap-x-6 gap-y-2 mt-2 text-xs"></dl>
+          </div>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] uppercase text-amber-300 font-extrabold">Oga Niko AI Summary</p>
+            <a id="res-mailto" href="#" class="text-xs font-bold text-emerald-400 hover:underline">Email Customer</a>
+          </div>
+          <p id="res-summary" class="text-sm text-slate-200 whitespace-pre-line"></p>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <p class="text-[11px] uppercase text-slate-400 font-bold">Conversation Transcript</p>
+          <div id="res-transcript" class="space-y-2.5 text-sm"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const STORAGE_KEY = 'nikofy_support_desk_token';
+      const BASE_KEY = 'nikofy_support_desk_base';
+
+      const getBase = () => ($('api-base').value || sessionStorage.getItem(BASE_KEY) || '').trim().replace(/\/+$/, '');
+      const getToken = () => sessionStorage.getItem(STORAGE_KEY) || '';
+
+      function setUnlocked(unlocked) {
+        $('unlock-card').classList.toggle('hidden', unlocked);
+        $('lookup-card').classList.toggle('hidden', !unlocked);
+        $('auth-status').textContent = unlocked ? 'Unlocked' : 'Locked';
+        $('auth-status').className = unlocked
+          ? 'text-xs px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+          : 'text-xs px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30';
+      }
+
+      const savedBase = sessionStorage.getItem(BASE_KEY);
+      if (savedBase) $('api-base').value = savedBase;
+      if (getToken()) setUnlocked(true);
+
+      $('unlock-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const token = $('support-token').value.trim();
+        if (!token) return;
+        sessionStorage.setItem(STORAGE_KEY, token);
+        sessionStorage.setItem(BASE_KEY, $('api-base').value.trim());
+        $('support-token').value = '';
+        setUnlocked(true);
+      });
+
+      $('lock-btn').addEventListener('click', () => {
+        sessionStorage.removeItem(STORAGE_KEY);
+        $('ticket-result').classList.add('hidden');
+        setUnlocked(false);
+      });
+
+      function renderTicket(payload) {
+        const t = payload.ticket || payload;
+        const user = t.user || t.account || {};
+        const ticketId = t.ticketId || t.ticket_id || $('ticket-input').value.trim().toUpperCase();
+
+        $('res-ticket-id').textContent = ticketId;
+        $('res-status').textContent = `Status: ${t.status || 'OPEN'} • Ref: ${t.referenceCode || t.reference_code || '—'}`;
+
+        const fields = [
+          ['Full Name', user.fullName || user.full_name],
+          ['Username', user.username ? '@' + String(user.username).replace(/^@+/, '') : null],
+          ['Email', user.email || t.email],
+          ['Phone', user.phone],
+          ['KYC Tier', user.kycTier || user.kyc_tier],
+          ['Account Status', user.accountStatus || user.status]
+        ].filter(([, v]) => v);
+
+        $('res-account').innerHTML = fields.length
+          ? fields.map(([k, v]) => `<div><span class="text-slate-500">${esc(k)}:</span> <span class="font-semibold text-slate-100">${esc(v)}</span></div>`).join('')
+          : '<div class="text-slate-500">No linked account fields returned.</div>';
+
+        const summary = t.aiSummary || t.ai_summary || t.summary || 'No AI summary recorded.';
+        $('res-summary').textContent = summary;
+
+        const customerEmail = user.email || t.email || '';
+        $('res-mailto').href = customerEmail
+          ? `mailto:${encodeURIComponent(customerEmail)}?subject=${encodeURIComponent('Re: Nikofy Support Ticket ' + ticketId)}`
+          : '#';
+
+        const messages = Array.isArray(t.messages) ? t.messages : Array.isArray(t.transcript) ? t.transcript : [];
+        $('res-transcript').innerHTML = messages.length
+          ? messages.map((m) => {
+              const isUser = m.role === 'user';
+              return `<div class="rounded-2xl px-4 py-3 ${isUser ? 'bg-emerald-950/60 border border-emerald-800/60' : 'bg-slate-900 border border-slate-800'}">
+                <div class="text-[11px] font-bold uppercase tracking-wider ${isUser ? 'text-emerald-300' : 'text-sky-300'}">${esc(m.role || 'assistant')}</div>
+                <div class="mt-1 whitespace-pre-line text-slate-100">${esc(m.text || m.content || '')}</div>
+              </div>`;
+            }).join('')
+          : '<p class="text-slate-500 text-xs">No transcript stored on this ticket.</p>';
+
+        $('ticket-result').classList.remove('hidden');
+      }
+
+      $('lookup-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const ticketId = $('ticket-input').value.trim().toUpperCase();
+        if (!ticketId) return;
+
+        $('lookup-error').classList.add('hidden');
+        const btn = $('lookup-btn');
+        btn.disabled = true;
+        btn.textContent = 'Searching...';
+
+        try {
+          const url = `${getBase()}/api/admin/tickets/lookup?ticketId=${encodeURIComponent(ticketId)}`;
+          const res = await fetch(url, {
+            headers: { Authorization: `Bearer ${getToken()}` }
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 401 || res.status === 403) {
+            sessionStorage.removeItem(STORAGE_KEY);
+            setUnlocked(false);
+            throw new Error(data.error || 'Session expired. Unlock again.');
+          }
+          if (!res.ok || data.ok === false) {
+            throw new Error(data.error || 'Ticket not found.');
+          }
+          renderTicket(data);
+        } catch (err) {
+          $('ticket-result').classList.add('hidden');
+          $('lookup-error').textContent = err.message;
+          $('lookup-error').classList.remove('hidden');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Lookup Ticket';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
