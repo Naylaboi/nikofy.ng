@@ -11,6 +11,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 const sgMail = require('@sendgrid/mail');
+const { createLoginConnectionGuard } = require('./security/connectionGuard');
 
 const app = express();
 app.set('trust proxy', 1); // Accurate req.ip behind Render's reverse proxy
@@ -37,6 +38,8 @@ const pool = new Pool({
       ? false
       : { rejectUnauthorized: false },
 });
+
+const loginConnectionGuard = createLoginConnectionGuard({ pool });
 
 const DEFAULT_ORIGINS = [
   'https://nikofy.ng',
@@ -251,6 +254,18 @@ async function initDatabase() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(128);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ;
+
+    CREATE TABLE IF NOT EXISTS security_connection_blocks (
+      id BIGSERIAL PRIMARY KEY,
+      incident_id TEXT UNIQUE NOT NULL,
+      ip_address TEXT NOT NULL,
+      user_agent TEXT,
+      provider TEXT NOT NULL,
+      reasons JSONB NOT NULL DEFAULT '[]'::jsonb,
+      fraud_score INTEGER NOT NULL DEFAULT 0,
+      path TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
 
     CREATE TABLE IF NOT EXISTS wallets (
       id SERIAL PRIMARY KEY,
@@ -1362,8 +1377,8 @@ async function handleLoginInitiate(req, res) {
 app.post('/api/auth/register', handleRegister);
 app.post('/api/auth/register/initiate', authLimiter, handleSendOtp);
 app.post('/api/auth/register/verify-otp', authLimiter, handleVerifyOtp);
-app.post('/api/auth/login', authLimiter, handleLogin);
-app.post('/api/auth/login/initiate', authLimiter, handleLoginInitiate);
+app.post('/api/auth/login', authLimiter, loginConnectionGuard, handleLogin);
+app.post('/api/auth/login/initiate', authLimiter, loginConnectionGuard, handleLoginInitiate);
 app.post('/api/auth/login/verify-otp', authLimiter, handleVerifyOtp);
 app.post('/api/auth/otp/send', authLimiter, handleSendOtp);
 app.post('/api/auth/otp/verify', authLimiter, handleVerifyOtp);
