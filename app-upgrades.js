@@ -824,18 +824,50 @@
   }
 
   /* ---------- Oga Niko floating AI support widget ---------- */
+  const NIKO_AVATAR_SVG = `<svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true">
+    <defs>
+      <linearGradient id="nkChiefBg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#064e3b"/>
+        <stop offset="100%" stop-color="#1e3a8a"/>
+      </linearGradient>
+    </defs>
+    <circle cx="32" cy="32" r="32" fill="url(#nkChiefBg)"/>
+    <!-- Chieftaincy attire (George / Isi Agu inspired) -->
+    <path d="M12 62c2-13 10-19 20-19s18 6 20 19" fill="#991b1b"/>
+    <path d="M22 44l10 14 10-14" fill="#f59e0b" opacity=".92"/>
+    <circle cx="24" cy="54" r="2.2" fill="#fde68a"/>
+    <circle cx="40" cy="54" r="2.2" fill="#fde68a"/>
+    <!-- Coral beads -->
+    <path d="M21 44c3 5 19 5 22 0" fill="none" stroke="#ea580c" stroke-width="3.2" stroke-linecap="round"/>
+    <!-- Face -->
+    <ellipse cx="32" cy="33" rx="11.5" ry="13" fill="#6b3e26"/>
+    <circle cx="27.8" cy="32.5" r="1.5" fill="#111827"/>
+    <circle cx="36.2" cy="32.5" r="1.5" fill="#111827"/>
+    <path d="M28 38.5q4 3.5 8 0" fill="none" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/>
+    <!-- Chieftaincy cap (Okpu Agu) -->
+    <path d="M19 25c2-11 24-11 26 0z" fill="#b91c1c" stroke="#fbbf24" stroke-width="1.6"/>
+    <rect x="20" y="23" width="24" height="4.5" rx="2" fill="#f59e0b"/>
+    <!-- Subtle support headset -->
+    <path d="M17 34a15 15 0 0 1 30 0" fill="none" stroke="#34d399" stroke-width="2.2"/>
+    <rect x="14.5" y="31" width="4.5" height="9" rx="2.2" fill="#10b981"/>
+    <rect x="45" y="31" width="4.5" height="9" rx="2.2" fill="#10b981"/>
+  </svg>`;
+
   const nikoStyle = document.createElement('style');
   nikoStyle.textContent = `
-  .nk-niko-fab{position:fixed;right:14px;bottom:calc(82px + env(safe-area-inset-bottom,0px));z-index:55;display:inline-flex;align-items:center;gap:9px;padding:7px 13px 7px 7px;border-radius:999px;border:1px solid rgba(52,211,153,.45);background:linear-gradient(135deg,#064e3b,#0f766e 58%,#1e3a8a);color:#fff;box-shadow:0 14px 30px rgba(6,78,59,.38);cursor:pointer;transition:transform .2s ease}
+  .nk-niko-fab{position:fixed;right:14px;bottom:calc(82px + env(safe-area-inset-bottom,0px));z-index:55;display:inline-flex;align-items:center;gap:9px;padding:6px 13px 6px 6px;border-radius:999px;border:1px solid rgba(251,191,36,.55);background:linear-gradient(135deg,#064e3b,#0f766e 55%,#1e3a8a);color:#fff;box-shadow:0 14px 30px rgba(6,78,59,.42);cursor:pointer;transition:transform .2s ease}
   .nk-niko-fab:hover{transform:translateY(-2px)}
-  .nk-niko-orb{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:12px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3)}
+  .nk-niko-orb{width:38px;height:38px;border-radius:50%;overflow:hidden;flex:none;border:2px solid #fbbf24;box-shadow:0 2px 8px rgba(0,0,0,.3)}
   .nk-niko-copy{text-align:left;line-height:1.08}
   .nk-niko-copy strong{display:block;font-size:12px;font-weight:800}
-  .nk-niko-copy small{font-size:10px;opacity:.85}
+  .nk-niko-copy small{font-size:10px;opacity:.88}
   .nk-niko-dot{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.28)}
-  .nk-niko-drawer{position:fixed;right:14px;left:14px;bottom:calc(136px + env(safe-area-inset-bottom,0px));max-width:390px;margin-left:auto;z-index:70;border-radius:22px;overflow:hidden;background:#fff;color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 24px 60px rgba(0,0,0,.45);display:flex;flex-direction:column;max-height:70vh}
+  .nk-niko-drawer{display:none;position:fixed;right:14px;left:14px;bottom:calc(138px + env(safe-area-inset-bottom,0px));max-width:390px;margin-left:auto;z-index:70;border-radius:22px;overflow:hidden;background:#fff;color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 24px 60px rgba(0,0,0,.45);flex-direction:column;max-height:70vh}
+  .nk-niko-drawer.is-open{display:flex}
   .dark .nk-niko-drawer{background:#0f172a;color:#f8fafc;border-color:#1e293b}
-  .nk-niko-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:linear-gradient(135deg,#064e3b,#1e3a8a);color:#fff}
+  .nk-niko-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;background:linear-gradient(135deg,#064e3b,#1e3a8a);color:#fff}
+  .nk-niko-hd-left{display:flex;align-items:center;gap:10px;min-width:0}
+  .nk-niko-hd-avatar{width:36px;height:36px;border-radius:50%;overflow:hidden;flex:none;border:1.5px solid #fbbf24}
   .nk-niko-msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:12.5px}
   .nk-niko-msg{max-width:88%;padding:9px 12px;border-radius:16px;line-height:1.45;white-space:pre-line;word-break:break-word}
   .nk-niko-msg.bot{align-self:flex-start;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.28)}
@@ -844,6 +876,7 @@
   .nk-niko-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 8px}
   .nk-niko-chip{font-size:11px;font-weight:700;padding:5px 10px;border-radius:999px;border:1px solid rgba(148,163,184,.35);background:transparent;color:inherit;cursor:pointer}
   .nk-niko-ticket{margin:0 12px 8px;padding:9px 11px;border-radius:14px;font-size:11.5px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.4);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .nk-niko-ticket.is-hidden{display:none}
   .nk-niko-ft{display:flex;gap:6px;padding:10px 12px;border-top:1px solid rgba(148,163,184,.25)}
   @media (min-width:768px){.nk-niko-fab{bottom:22px;right:22px}.nk-niko-drawer{bottom:86px;right:22px}}`;
   document.head.appendChild(nikoStyle);
@@ -852,16 +885,20 @@
   nikoFab.type = 'button';
   nikoFab.className = 'nk-niko-fab';
   nikoFab.setAttribute('aria-label', 'Chat with Oga Niko support');
-  nikoFab.innerHTML = `<span class="nk-niko-orb" aria-hidden="true">ON</span><span class="nk-niko-copy"><strong>Oga Niko</strong><small>24/7 Help</small></span><span class="nk-niko-dot" aria-hidden="true"></span>`;
+  nikoFab.setAttribute('aria-expanded', 'false');
+  nikoFab.innerHTML = `<span class="nk-niko-orb">${NIKO_AVATAR_SVG}</span><span class="nk-niko-copy"><strong>Oga Niko</strong><small>24/7 Help</small></span><span class="nk-niko-dot" aria-hidden="true"></span>`;
   document.body.appendChild(nikoFab);
 
   const nikoDrawer = document.createElement('section');
-  nikoDrawer.className = 'nk-niko-drawer hidden';
+  nikoDrawer.className = 'nk-niko-drawer';
   nikoDrawer.setAttribute('aria-label', 'Oga Niko AI Support');
   nikoDrawer.innerHTML = `
     <div class="nk-niko-hd">
-      <div><strong style="font-size:13px;display:block">Oga Niko • Nikofy Support</strong><span style="font-size:10.5px;opacity:.85">No PIN, password, or OTP asked</span></div>
-      <button type="button" id="nk-niko-close" style="font-size:12px;font-weight:800;padding:4px 8px;border-radius:10px;background:rgba(255,255,255,.16)">Close</button>
+      <div class="nk-niko-hd-left">
+        <span class="nk-niko-hd-avatar">${NIKO_AVATAR_SVG}</span>
+        <div><strong style="font-size:13px;display:block">Oga Niko • Nikofy Support</strong><span style="font-size:10.5px;opacity:.85">No PIN, password, or OTP asked</span></div>
+      </div>
+      <button type="button" id="nk-niko-close" style="font-size:12px;font-weight:800;padding:5px 10px;border-radius:10px;background:rgba(255,255,255,.18);cursor:pointer">Close</button>
     </div>
     <div id="nk-niko-msgs" class="nk-niko-msgs"></div>
     <div class="nk-niko-chips">
@@ -870,11 +907,11 @@
       <button type="button" class="nk-niko-chip" data-q="How do I stay safe from scammers?">Scam safety</button>
       <button type="button" class="nk-niko-chip" data-q="Open a support ticket for me">Get Ticket ID</button>
     </div>
-    <div id="nk-niko-ticket" class="nk-niko-ticket hidden"></div>
+    <div id="nk-niko-ticket" class="nk-niko-ticket is-hidden"></div>
     <form id="nk-niko-form" class="nk-niko-ft">
       <input id="nk-niko-ref" type="text" placeholder="Ref (optional)" style="width:92px;padding:8px;border-radius:12px;border:1px solid rgba(148,163,184,.35);background:transparent;font-size:11.5px;color:inherit" />
       <input id="nk-niko-input" type="text" required placeholder="Ask Oga Niko..." style="flex:1;min-width:0;padding:8px 10px;border-radius:12px;border:1px solid rgba(148,163,184,.35);background:transparent;font-size:12px;color:inherit" />
-      <button type="submit" id="nk-niko-send" style="padding:8px 12px;border-radius:12px;background:#059669;color:#fff;font-size:12px;font-weight:800">Send</button>
+      <button type="submit" id="nk-niko-send" style="padding:8px 12px;border-radius:12px;background:#059669;color:#fff;font-size:12px;font-weight:800;cursor:pointer">Send</button>
     </form>`;
   document.body.appendChild(nikoDrawer);
 
@@ -886,6 +923,12 @@
   ];
   let lastTicket = null;
 
+  function setNikoOpen(open) {
+    nikoDrawer.classList.toggle('is-open', open);
+    nikoFab.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) renderNikoMessages();
+  }
+
   function renderNikoMessages() {
     const box = $('#nk-niko-msgs');
     if (!box) return;
@@ -896,21 +939,24 @@
   function renderNikoTicket(ticketId, summary) {
     const el = $('#nk-niko-ticket');
     if (!el) return;
-    if (!ticketId) { el.classList.add('hidden'); return; }
+    if (!ticketId) { el.classList.add('is-hidden'); return; }
     lastTicket = { ticketId, summary: summary || '' };
     const subject = encodeURIComponent(`Nikofy Support Ticket ${ticketId}`);
     const body = encodeURIComponent(`Ticket ID: ${ticketId}\n\n${summary || ''}`);
     el.innerHTML = `<span><strong>Ticket:</strong> ${esc(ticketId)}</span>
       <span style="display:flex;gap:6px">
-        <button type="button" id="nk-niko-copy" style="font-weight:800;text-decoration:underline">Copy</button>
+        <button type="button" id="nk-niko-copy" style="font-weight:800;text-decoration:underline;cursor:pointer">Copy</button>
         <a href="mailto:support@nikofy.ng?subject=${subject}&body=${body}" style="font-weight:800;color:#059669;text-decoration:underline">Email Support</a>
       </span>`;
-    el.classList.remove('hidden');
+    el.classList.remove('is-hidden');
   }
 
   renderNikoMessages();
-  nikoFab.onclick = () => { nikoDrawer.classList.toggle('hidden'); renderNikoMessages(); };
-  $('#nk-niko-close')?.addEventListener('click', () => nikoDrawer.classList.add('hidden'));
+  nikoFab.onclick = () => setNikoOpen(!nikoDrawer.classList.contains('is-open'));
+  $('#nk-niko-close')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setNikoOpen(false);
+  });
   $('#nk-niko-ticket')?.addEventListener('click', (e) => {
     if (e.target.id === 'nk-niko-copy' && lastTicket?.ticketId) {
       navigator.clipboard?.writeText(lastTicket.ticketId).catch(() => {});
