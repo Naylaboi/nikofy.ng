@@ -76,7 +76,17 @@
   hero.innerHTML = '<p style="font-size:11px;opacity:.8;font-weight:700;letter-spacing:.08em;text-transform:uppercase">Fast • Secure • Smart</p><h2 id="nk-hello" style="font-size:20px;font-weight:800;margin-top:4px"></h2><p style="font-size:12px;opacity:.85;margin-top:2px">Pay bills, trade crypto and top up games in seconds.</p>';
   $('#view-home')?.prepend(hero);
 
-  const NAMES = { USDT: 'Tether', BTC: 'Bitcoin', ETH: 'Ethereum', BNB: 'BNB', SOL: 'Solana' };
+  const NAMES = {
+    USDT: 'Tether',
+    BTC: 'Bitcoin',
+    ETH: 'Ethereum',
+    USDC: 'USD Coin',
+    BNB: 'BNB',
+    SOL: 'Solana',
+    TRX: 'Tron',
+    LTC: 'Litecoin',
+    DOGE: 'Dogecoin',
+  };
   function decorate() {
     const u = appState.user || {};
     const tier = (KYC_LIMITS[u.kycTier] || {}).name || '';
@@ -84,7 +94,18 @@
     if (sub) sub.innerHTML = `<span class="nk-who"><b>${esc(u.username || '')}</b><span class="nk-chip">${esc(tier)}</span></span>`;
     const hello = $('#nk-hello');
     if (hello) hello.textContent = 'Welcome back, ' + (u.username || '');
-    $$('#trade-asset option').forEach((o) => (o.textContent = `${NAMES[o.value] || o.value} (${o.value})`));
+    const tradeSel = $('#trade-asset');
+    if (tradeSel) {
+      ['TRX', 'LTC', 'DOGE'].forEach((sym) => {
+        if (![...tradeSel.options].some((o) => o.value === sym)) {
+          const opt = document.createElement('option');
+          opt.value = sym;
+          opt.textContent = `${NAMES[sym]} (${sym})`;
+          tradeSel.appendChild(opt);
+        }
+      });
+      $$('#trade-asset option').forEach((o) => (o.textContent = `${NAMES[o.value] || o.value} (${o.value})`));
+    }
   }
 
   /* ---------- invoice date & time ---------- */
@@ -575,21 +596,40 @@
   document.head.appendChild(st2);
 
   const ASSET_COINS = {
-    BTC: { name: 'Bitcoin', glyph: '₿', color: '#f59e0b' },
-    ETH: { name: 'Ethereum', glyph: 'Ξ', color: '#6366f1' },
-    USDT: { name: 'Tether', glyph: '₮', color: '#10b981' },
-    USDC: { name: 'USD Coin', glyph: '$', color: '#38bdf8' },
-    BNB: { name: 'BNB', glyph: 'B', color: '#eab308' },
-    SOL: { name: 'Solana', glyph: '◎', color: '#a855f7' },
+    BTC:  { name: 'Bitcoin',  glyph: '₿', color: '#f59e0b', fallbackPrice: 152000000 },
+    ETH:  { name: 'Ethereum', glyph: 'Ξ', color: '#6366f1', fallbackPrice: 5440000 },
+    USDT: { name: 'Tether',   glyph: '₮', color: '#10b981', fallbackPrice: 1600 },
+    USDC: { name: 'USD Coin', glyph: '$', color: '#38bdf8', fallbackPrice: 1600 },
+    BNB:  { name: 'BNB',      glyph: 'B', color: '#eab308', fallbackPrice: 1088000 },
+    SOL:  { name: 'Solana',   glyph: '◎', color: '#a855f7', fallbackPrice: 336000 },
+    TRX:  { name: 'Tron',     glyph: 'T', color: '#ef4444', fallbackPrice: 400 },
+    LTC:  { name: 'Litecoin', glyph: 'Ł', color: '#64748b', fallbackPrice: 168000 },
+    DOGE: { name: 'Dogecoin', glyph: 'Ð', color: '#d97706', fallbackPrice: 560 },
   };
-  const mk = (sym) => MARKET_COINS[sym] || MARKET_COINS.USDT;
-  const qtyDec = (sym) => (SIX_DECIMAL_ASSETS.has(sym) ? 6 : 2);
+  const SIX_DEC = new Set(['BTC', 'ETH', 'BNB', 'SOL', 'TRX', 'LTC']);
+  const mk = (sym) => MARKET_COINS?.[sym] || { price: ASSET_COINS[sym]?.fallbackPrice || 0, change: '0.00' };
+  const qtyDec = (sym) => (SIX_DEC.has(sym) || (typeof SIX_DECIMAL_ASSETS !== 'undefined' && SIX_DECIMAL_ASSETS.has(sym)) ? 6 : 2);
   function holdings() {
     return Object.keys(ASSET_COINS).map((sym) => {
       const qty = Number(appState.balances?.[sym] || 0);
-      const price = mk(sym).price;
+      const price = Number(mk(sym).price || ASSET_COINS[sym].fallbackPrice || 0);
       return { sym, qty, value: qty * price, chg: parseFloat(mk(sym).change) || 0, ...ASSET_COINS[sym] };
     });
+  }
+
+  async function syncStarterQuotes() {
+    try {
+      const d = await api('/api/markets/quotes');
+      if (!d?.ok || !d.quotes || typeof MARKET_COINS === 'undefined') return;
+      for (const [sym, q] of Object.entries(d.quotes)) {
+        if (!MARKET_COINS[sym]) {
+          MARKET_COINS[sym] = { price: Number(q.ngn) || 0, change: '0.00' };
+        } else if (Number(q.ngn) > 0) {
+          MARKET_COINS[sym].price = Number(q.ngn);
+        }
+      }
+      refreshAssets(false);
+    } catch (_) {}
   }
 
   const ICON = (p) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
@@ -616,7 +656,7 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <input id="nk-asset-q" type="search" placeholder="Search assets" class="min-w-0 flex-1 bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-full px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none" />
+        <input id="nk-asset-q" type="search" placeholder="Search coins" class="min-w-0 flex-1 bg-white dark:bg-nikofy-darkBg border border-slate-300 dark:border-nikofy-darkBorder focus:border-nikofy-green rounded-full px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none" />
         <button type="button" class="nk-chip2 on" data-f="mine">My Assets</button>
         <button type="button" class="nk-chip2" data-f="all">All Tokens</button>
       </div>
@@ -754,6 +794,7 @@
       appState.ui.activeTab = 'home';
       saveState();
       refreshAssets(true);
+      syncStarterQuotes();
       window.scrollTo({ top: 0 });
     }
   };
@@ -832,22 +873,17 @@
       </linearGradient>
     </defs>
     <circle cx="32" cy="32" r="32" fill="url(#nkChiefBg)"/>
-    <!-- Chieftaincy attire (George / Isi Agu inspired) -->
     <path d="M12 62c2-13 10-19 20-19s18 6 20 19" fill="#991b1b"/>
     <path d="M22 44l10 14 10-14" fill="#f59e0b" opacity=".92"/>
     <circle cx="24" cy="54" r="2.2" fill="#fde68a"/>
     <circle cx="40" cy="54" r="2.2" fill="#fde68a"/>
-    <!-- Coral beads -->
     <path d="M21 44c3 5 19 5 22 0" fill="none" stroke="#ea580c" stroke-width="3.2" stroke-linecap="round"/>
-    <!-- Face -->
     <ellipse cx="32" cy="33" rx="11.5" ry="13" fill="#6b3e26"/>
     <circle cx="27.8" cy="32.5" r="1.5" fill="#111827"/>
     <circle cx="36.2" cy="32.5" r="1.5" fill="#111827"/>
     <path d="M28 38.5q4 3.5 8 0" fill="none" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/>
-    <!-- Chieftaincy cap (Okpu Agu) -->
     <path d="M19 25c2-11 24-11 26 0z" fill="#b91c1c" stroke="#fbbf24" stroke-width="1.6"/>
     <rect x="20" y="23" width="24" height="4.5" rx="2" fill="#f59e0b"/>
-    <!-- Subtle support headset -->
     <path d="M17 34a15 15 0 0 1 30 0" fill="none" stroke="#34d399" stroke-width="2.2"/>
     <rect x="14.5" y="31" width="4.5" height="9" rx="2.2" fill="#10b981"/>
     <rect x="45" y="31" width="4.5" height="9" rx="2.2" fill="#10b981"/>
@@ -1028,5 +1064,8 @@
     }).catch(() => {});
   }
 
-  if (appState.authenticated) syncAllUI();
+  if (appState.authenticated) {
+    syncAllUI();
+    syncStarterQuotes();
+  }
 })();
