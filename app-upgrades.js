@@ -607,6 +607,10 @@
     DOGE: { name: 'Dogecoin', glyph: 'Ð', color: '#d97706', fallbackPrice: 560 },
   };
   const SIX_DEC = new Set(['BTC', 'ETH', 'BNB', 'SOL', 'TRX', 'LTC']);
+  if (typeof SIX_DECIMAL_ASSETS !== 'undefined') {
+    SIX_DECIMAL_ASSETS.add('TRX');
+    SIX_DECIMAL_ASSETS.add('LTC');
+  }
   const mk = (sym) => MARKET_COINS?.[sym] || { price: ASSET_COINS[sym]?.fallbackPrice || 0, change: '0.00' };
   const qtyDec = (sym) => (SIX_DEC.has(sym) || (typeof SIX_DECIMAL_ASSETS !== 'undefined' && SIX_DECIMAL_ASSETS.has(sym)) ? 6 : 2);
   function holdings() {
@@ -1064,43 +1068,184 @@
     }).catch(() => {});
   }
 
-  /* ---------- Home Live Crypto Market: include TRX, LTC, DOGE + live quotes ---------- */
+  /* ---------- Home Live Crypto Market: TRX, LTC, DOGE live prices + charts ---------- */
   const EXTRA_MARKET_COINS = ['TRX', 'LTC', 'DOGE'];
-  function ensureMarketCoinButtons() {
-    const host = $$('#view-home button').find((b) => b.textContent.trim() === 'SOL')?.parentElement;
-    if (!host) return;
+  const EXTRA_CG_IDS = { TRX: 'tron', LTC: 'litecoin', DOGE: 'dogecoin' };
+  const EXTRA_META = {
+    TRX:  { name: 'Tron (TRX / NGN)',      price: 400,    points: [392, 395, 398, 396, 401, 399, 400] },
+    LTC:  { name: 'Litecoin (LTC / NGN)',  price: 168000, points: [164500, 165800, 165200, 167000, 166400, 167800, 168000] },
+    DOGE: { name: 'Dogecoin (DOGE / NGN)', price: 560,    points: [542, 548, 545, 554, 551, 558, 560] },
+  };
+  const chartHistoryFetchedAt = {};
+
+  function seedExtraMarketCoins() {
+    if (typeof MARKET_COINS === 'undefined') return;
     EXTRA_MARKET_COINS.forEach((sym) => {
-      if ([...host.children].some((el) => el.textContent.trim() === sym)) return;
+      const meta = EXTRA_META[sym];
+      if (!MARKET_COINS[sym]) {
+        MARKET_COINS[sym] = {
+          name: meta.name,
+          price: meta.price,
+          change: '+0.00%',
+          positive: true,
+          points: [...meta.points],
+        };
+      } else {
+        if (!MARKET_COINS[sym].name) MARKET_COINS[sym].name = meta.name;
+        if (!Array.isArray(MARKET_COINS[sym].points) || MARKET_COINS[sym].points.length < 2) {
+          const p = Number(MARKET_COINS[sym].price) || meta.price;
+          MARKET_COINS[sym].points = [p * 0.98, p * 0.99, p * 0.985, p * 0.995, p * 0.992, p * 0.998, p];
+        }
+      }
+      if (typeof COINGECKO_IDS !== 'undefined' && !COINGECKO_IDS[sym]) {
+        COINGECKO_IDS[sym] = EXTRA_CG_IDS[sym];
+      }
+    });
+  }
+
+  function ensureMarketCoinButtons() {
+    seedExtraMarketCoins();
+    const host =
+      document.getElementById('market-coin-tabs') ||
+      $$('#view-home button').find((b) => b.textContent.trim() === 'SOL')?.parentElement;
+    if (!host) return;
+
+    EXTRA_MARKET_COINS.forEach((sym) => {
+      if ([...host.children].some((el) => (el.dataset.coin || el.textContent.trim()) === sym)) return;
       const btn = document.createElement('button');
       btn.type = 'button';
+      btn.dataset.coin = sym;
       btn.textContent = sym;
-      btn.className = host.firstElementChild?.className || 'px-2.5 py-1 rounded-lg text-xs font-bold';
+      btn.className =
+        host.firstElementChild?.className ||
+        'market-coin-btn px-3 py-1.5 rounded-xl text-xs font-extrabold bg-white dark:bg-nikofy-blue text-slate-700 dark:text-slate-300';
       btn.addEventListener('click', () => {
         if (typeof selectMarketCoin === 'function') selectMarketCoin(sym);
-        syncStarterQuotes().then(() => {
-          if (typeof renderMarketChart === 'function') renderMarketChart(sym);
-        });
+        fetchCoinChartSeries(sym);
+        refreshExtraMarketPrices();
       });
       host.appendChild(btn);
     });
   }
 
+  async function fetchCoinChartSeries(sym) {
+    const cgId = EXTRA_CG_IDS[sym];
+    if (!cgId || typeof MARKET_COINS === 'undefined') return;
+    const now = Date.now();
+    if (chartHistoryFetchedAt[sym] && now - chartHistoryFetchedAt[sym] < 120000) return;
+    chartHistoryFetchedAt[sym] = now;
+
+    try {
+      const res = await _f(
+        `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(cgId)}/market_chart?vs_currency=ngn&days=1`
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      const prices = Array.isArray(data?.prices) ? data.prices : [];
+      if (prices.length < 2) return;
+
+      const step = Math.max(1, Math.floor(prices.length / 12));
+      const sampled = [];
+      for (let i = 0; i < prices.length; i += step) {
+        const val = Number(prices[i][1]);
+        if (Number.isFinite(val) && val > 0) sampled.push(val);
+      }
+      const lastVal = Number(prices[prices.length - 1][1]);
+      if (Number.isFinite(lastVal) && lastVal > 0) sampled.push(lastVal);
+
+      if (sampled.length >= 2 && MARKET_COINS[sym]) {
+        MARKET_COINS[sym].points = sampled;
+        MARKET_COINS[sym].price = Number(lastVal.toFixed(2));
+        if ((appState?.ui?.marketCoin || 'BTC') === sym && typeof _mkt === 'function') {
+          _mkt.call(window, sym);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function refreshExtraMarketPrices() {
+    seedExtraMarketCoins();
+    try {
+      const ids = Object.values(EXTRA_CG_IDS).join(',');
+      const res = await _f(
+        `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd,ngn&include_24hr_change=true`
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      const usdtNgn =
+        Number(MARKET_COINS?.USDT?.price) ||
+        Number(ASSET_COINS?.USDT?.fallbackPrice) ||
+        1600;
+
+      EXTRA_MARKET_COINS.forEach((sym) => {
+        const entry = data?.[EXTRA_CG_IDS[sym]];
+        const coin = MARKET_COINS?.[sym];
+        if (!entry || !coin) return;
+
+        const ngnPrice =
+          Number(entry.ngn) || (Number(entry.usd) > 0 ? Number(entry.usd) * usdtNgn : 0);
+        if (ngnPrice > 0) {
+          coin.price = Number(ngnPrice.toFixed(2));
+          const basePts = Array.isArray(coin.points) && coin.points.length >= 2
+            ? coin.points.slice(1)
+            : [ngnPrice * 0.99, ngnPrice * 0.995, ngnPrice * 0.992, ngnPrice * 0.998, ngnPrice * 0.997, ngnPrice];
+          coin.points = [...basePts, coin.price];
+        }
+
+        const chg = Number(entry.usd_24h_change);
+        if (Number.isFinite(chg)) {
+          coin.change = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`;
+          coin.positive = chg >= 0;
+        }
+      });
+
+      const active = appState?.ui?.marketCoin || 'BTC';
+      if (typeof renderMarketChart === 'function') renderMarketChart(active);
+      if (typeof updateTradeQuote === 'function') updateTradeQuote();
+      refreshAssets(false);
+    } catch (_) {}
+  }
+
+  window.renderMarketChart = function (coinKey) {
+    seedExtraMarketCoins();
+    const active = coinKey || appState?.ui?.marketCoin || 'BTC';
+    _mkt.call(this, active);
+    ensureMarketCoinButtons();
+    if (EXTRA_CG_IDS[active]) fetchCoinChartSeries(active);
+    $$('#market-coin-tabs .market-coin-btn').forEach((btn) => {
+      const isActive = (btn.dataset.coin || btn.textContent.trim()) === active;
+      btn.className = isActive
+        ? 'market-coin-btn px-3 py-1.5 rounded-xl text-xs font-extrabold bg-nikofy-green text-white'
+        : 'market-coin-btn px-3 py-1.5 rounded-xl text-xs font-extrabold bg-white dark:bg-nikofy-blue text-slate-700 dark:text-slate-300';
+    });
+    try { refreshAssets(false); } catch (e) {}
+  };
+
   const _origSyncStarterQuotes = syncStarterQuotes;
   syncStarterQuotes = async function () {
     await _origSyncStarterQuotes();
     ensureMarketCoinButtons();
+    await refreshExtraMarketPrices();
     try {
       const d = await api('/api/markets/tickers');
       if (d?.ok && d.tickers && typeof MARKET_COINS !== 'undefined') {
         for (const [sym, t] of Object.entries(d.tickers)) {
           if (!MARKET_COINS[sym]) continue;
           if (Number(t.ngn) > 0) MARKET_COINS[sym].price = Number(t.ngn);
-          if (t.change24h !== undefined) MARKET_COINS[sym].change = String(t.change24h);
+          if (t.change24h !== undefined) {
+            const n = Number(t.change24h);
+            MARKET_COINS[sym].change = Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${n.toFixed(2)}%` : String(t.change24h);
+            if (Number.isFinite(n)) MARKET_COINS[sym].positive = n >= 0;
+          }
         }
         refreshAssets(false);
       }
     } catch (_) {}
   };
+
+  ensureMarketCoinButtons();
+  refreshExtraMarketPrices();
+  setInterval(refreshExtraMarketPrices, 60000);
 
   if (appState.authenticated) {
     syncAllUI();
