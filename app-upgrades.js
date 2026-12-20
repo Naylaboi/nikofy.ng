@@ -505,23 +505,30 @@
     };
   }
 
-  /* ---------- game coin prices (users pay exactly these prices) ---------- */
-  const P = (code, name, price) => ({ code, name, baseNgn: Number((price / 1.1).toFixed(2)) });
+  /* ---------- game coin prices (live base + ₦13 service fee) ---------- */
+  const SERVICE_FEE_NGN = 13;
+  const P = (code, name, livePrice) => ({
+    code,
+    name,
+    liveNgn: livePrice,
+    feeNgn: SERVICE_FEE_NGN,
+    baseNgn: Number((livePrice + SERVICE_FEE_NGN).toFixed(2)),
+  });
   if (window.GAMING_CATALOG) {
     GAMING_CATALOG.CODM.packs = [
-      P('codm-30-cp', '30 COD Points (CP)', 680),
-      P('codm-80-cp', '80 COD Points (CP)', 1680),
-      P('codm-420-cp', '400–420 COD Points (CP)', 8250),
-      P('codm-880-cp', '880 COD Points (CP)', 16510),
-      P('codm-2400-cp', '2,400 COD Points (CP)', 41010),
+      P('codm-30-cp', '30 COD Points (CP)', 660),
+      P('codm-80-cp', '80 COD Points (CP)', 1650),
+      P('codm-420-cp', '400–420 COD Points (CP)', 8200),
+      P('codm-880-cp', '880 COD Points (CP)', 16500),
+      P('codm-2400-cp', '2,400 COD Points (CP)', 41000),
       P('codm-5000-cp', '5,000 COD Points (CP)', 82520),
     ];
     GAMING_CATALOG.FREE_FIRE.packs = [
-      P('ff-100-dia', '100 Diamonds', 1590),
-      P('ff-210-dia', '210 Diamonds', 3180),
-      P('ff-530-dia', '530 Diamonds', 7940),
-      P('ff-1080-dia', '1,080 Diamonds', 15870),
-      P('ff-2200-dia', '2,200 Diamonds', 31730),
+      P('ff-100-dia', '100 Diamonds', 1602),
+      P('ff-210-dia', '210 Diamonds', 3203),
+      P('ff-530-dia', '530 Diamonds', 8007),
+      P('ff-1080-dia', '1,080 Diamonds', 16013),
+      P('ff-2200-dia', '2,200 Diamonds', 32026),
     ];
     GAMING_CATALOG.EFOOTBALL.packs = [
       P('ef-105-coins', '105 eFootball Coins', 1520),
@@ -534,7 +541,12 @@
       P('ef-10500-coins', '10,500 eFootball Coins', 130050),
     ];
   }
-  const FROM = { CODM: '₦680', FREE_FIRE: '₦1,590', EFOOTBALL: '₦1,520' };
+  const fmtN = (n) => '₦' + Number(n).toLocaleString('en-NG');
+  const FROM = {
+    CODM: fmtN(660 + SERVICE_FEE_NGN),
+    FREE_FIRE: fmtN(1602 + SERVICE_FEE_NGN),
+    EFOOTBALL: fmtN(1520 + SERVICE_FEE_NGN),
+  };
   $$('.game-showcase-card').forEach((card) => {
     const f = FROM[card.dataset.showcaseGame];
     const el = [...card.querySelectorAll('div')].find((d) => d.textContent.trim().startsWith('From ₦'));
@@ -810,6 +822,146 @@
       if (d && d.ok && d.user) fillProfile(d.user);
     };
   }
+
+  /* ---------- Oga Niko floating AI support widget ---------- */
+  const nikoStyle = document.createElement('style');
+  nikoStyle.textContent = `
+  .nk-niko-fab{position:fixed;right:14px;bottom:calc(82px + env(safe-area-inset-bottom,0px));z-index:55;display:inline-flex;align-items:center;gap:9px;padding:7px 13px 7px 7px;border-radius:999px;border:1px solid rgba(52,211,153,.45);background:linear-gradient(135deg,#064e3b,#0f766e 58%,#1e3a8a);color:#fff;box-shadow:0 14px 30px rgba(6,78,59,.38);cursor:pointer;transition:transform .2s ease}
+  .nk-niko-fab:hover{transform:translateY(-2px)}
+  .nk-niko-orb{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:12px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3)}
+  .nk-niko-copy{text-align:left;line-height:1.08}
+  .nk-niko-copy strong{display:block;font-size:12px;font-weight:800}
+  .nk-niko-copy small{font-size:10px;opacity:.85}
+  .nk-niko-dot{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.28)}
+  .nk-niko-drawer{position:fixed;right:14px;left:14px;bottom:calc(136px + env(safe-area-inset-bottom,0px));max-width:390px;margin-left:auto;z-index:70;border-radius:22px;overflow:hidden;background:#fff;color:#0f172a;border:1px solid #cbd5e1;box-shadow:0 24px 60px rgba(0,0,0,.45);display:flex;flex-direction:column;max-height:70vh}
+  .dark .nk-niko-drawer{background:#0f172a;color:#f8fafc;border-color:#1e293b}
+  .nk-niko-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:linear-gradient(135deg,#064e3b,#1e3a8a);color:#fff}
+  .nk-niko-msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:12.5px}
+  .nk-niko-msg{max-width:88%;padding:9px 12px;border-radius:16px;line-height:1.45;white-space:pre-line;word-break:break-word}
+  .nk-niko-msg.bot{align-self:flex-start;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.28)}
+  .dark .nk-niko-msg.bot{background:rgba(16,185,129,.16)}
+  .nk-niko-msg.user{align-self:flex-end;background:#059669;color:#fff}
+  .nk-niko-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 8px}
+  .nk-niko-chip{font-size:11px;font-weight:700;padding:5px 10px;border-radius:999px;border:1px solid rgba(148,163,184,.35);background:transparent;color:inherit;cursor:pointer}
+  .nk-niko-ticket{margin:0 12px 8px;padding:9px 11px;border-radius:14px;font-size:11.5px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.4);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .nk-niko-ft{display:flex;gap:6px;padding:10px 12px;border-top:1px solid rgba(148,163,184,.25)}
+  @media (min-width:768px){.nk-niko-fab{bottom:22px;right:22px}.nk-niko-drawer{bottom:86px;right:22px}}`;
+  document.head.appendChild(nikoStyle);
+
+  const nikoFab = document.createElement('button');
+  nikoFab.type = 'button';
+  nikoFab.className = 'nk-niko-fab';
+  nikoFab.setAttribute('aria-label', 'Chat with Oga Niko support');
+  nikoFab.innerHTML = `<span class="nk-niko-orb" aria-hidden="true">ON</span><span class="nk-niko-copy"><strong>Oga Niko</strong><small>24/7 Help</small></span><span class="nk-niko-dot" aria-hidden="true"></span>`;
+  document.body.appendChild(nikoFab);
+
+  const nikoDrawer = document.createElement('section');
+  nikoDrawer.className = 'nk-niko-drawer hidden';
+  nikoDrawer.setAttribute('aria-label', 'Oga Niko AI Support');
+  nikoDrawer.innerHTML = `
+    <div class="nk-niko-hd">
+      <div><strong style="font-size:13px;display:block">Oga Niko • Nikofy Support</strong><span style="font-size:10.5px;opacity:.85">No PIN, password, or OTP asked</span></div>
+      <button type="button" id="nk-niko-close" style="font-size:12px;font-weight:800;padding:4px 8px;border-radius:10px;background:rgba(255,255,255,.16)">Close</button>
+    </div>
+    <div id="nk-niko-msgs" class="nk-niko-msgs"></div>
+    <div class="nk-niko-chips">
+      <button type="button" class="nk-niko-chip" data-q="My deposit or transfer is pending">Pending tx</button>
+      <button type="button" class="nk-niko-chip" data-q="NEPA token or data never drop">Bill / Token</button>
+      <button type="button" class="nk-niko-chip" data-q="How do I stay safe from scammers?">Scam safety</button>
+      <button type="button" class="nk-niko-chip" data-q="Open a support ticket for me">Get Ticket ID</button>
+    </div>
+    <div id="nk-niko-ticket" class="nk-niko-ticket hidden"></div>
+    <form id="nk-niko-form" class="nk-niko-ft">
+      <input id="nk-niko-ref" type="text" placeholder="Ref (optional)" style="width:92px;padding:8px;border-radius:12px;border:1px solid rgba(148,163,184,.35);background:transparent;font-size:11.5px;color:inherit" />
+      <input id="nk-niko-input" type="text" required placeholder="Ask Oga Niko..." style="flex:1;min-width:0;padding:8px 10px;border-radius:12px;border:1px solid rgba(148,163,184,.35);background:transparent;font-size:12px;color:inherit" />
+      <button type="submit" id="nk-niko-send" style="padding:8px 12px;border-radius:12px;background:#059669;color:#fff;font-size:12px;font-weight:800">Send</button>
+    </form>`;
+  document.body.appendChild(nikoDrawer);
+
+  const nikoHistory = [
+    {
+      role: 'assistant',
+      text: 'Hello my oga! 👋 I be Oga Niko for Nikofy.ng. Tell me wetin happen—bills, gaming top-up, pending tx, or VPN block. Never share password, PIN, or OTP.',
+    },
+  ];
+  let lastTicket = null;
+
+  function renderNikoMessages() {
+    const box = $('#nk-niko-msgs');
+    if (!box) return;
+    box.innerHTML = nikoHistory.map((m) => `<div class="nk-niko-msg ${m.role === 'user' ? 'user' : 'bot'}">${esc(m.text)}</div>`).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderNikoTicket(ticketId, summary) {
+    const el = $('#nk-niko-ticket');
+    if (!el) return;
+    if (!ticketId) { el.classList.add('hidden'); return; }
+    lastTicket = { ticketId, summary: summary || '' };
+    const subject = encodeURIComponent(`Nikofy Support Ticket ${ticketId}`);
+    const body = encodeURIComponent(`Ticket ID: ${ticketId}\n\n${summary || ''}`);
+    el.innerHTML = `<span><strong>Ticket:</strong> ${esc(ticketId)}</span>
+      <span style="display:flex;gap:6px">
+        <button type="button" id="nk-niko-copy" style="font-weight:800;text-decoration:underline">Copy</button>
+        <a href="mailto:support@nikofy.ng?subject=${subject}&body=${body}" style="font-weight:800;color:#059669;text-decoration:underline">Email Support</a>
+      </span>`;
+    el.classList.remove('hidden');
+  }
+
+  renderNikoMessages();
+  nikoFab.onclick = () => { nikoDrawer.classList.toggle('hidden'); renderNikoMessages(); };
+  $('#nk-niko-close')?.addEventListener('click', () => nikoDrawer.classList.add('hidden'));
+  $('#nk-niko-ticket')?.addEventListener('click', (e) => {
+    if (e.target.id === 'nk-niko-copy' && lastTicket?.ticketId) {
+      navigator.clipboard?.writeText(lastTicket.ticketId).catch(() => {});
+      if (typeof showToast === 'function') showToast(`Copied ${lastTicket.ticketId}`, 'success');
+    }
+  });
+
+  async function sendToOgaNiko(message, forceTicket = false) {
+    const clean = String(message || '').trim();
+    if (!clean) return;
+    nikoHistory.push({ role: 'user', text: clean });
+    renderNikoMessages();
+    const btn = $('#nk-niko-send');
+    if (btn) { btn.disabled = true; btn.textContent = '...'; }
+    try {
+      const refCode = ($('#nk-niko-ref')?.value || '').trim();
+      const headers = { 'Content-Type': 'application/json' };
+      if (appState.authToken) headers.Authorization = `Bearer ${appState.authToken}`;
+      const resp = await _f(`${API_BASE_URL}/api/support/chat`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          message: clean,
+          messages: nikoHistory.slice(-10),
+          createTicket: forceTicket,
+          referenceCode: refCode,
+          email: appState.user?.email || '',
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      nikoHistory.push({ role: 'assistant', text: data.reply || 'Abeg try again in a moment.' });
+      renderNikoMessages();
+      if (data.ticketId) renderNikoTicket(data.ticketId, data.aiSummary);
+    } catch (_) {
+      nikoHistory.push({ role: 'assistant', text: 'Network dey shake. You fit email support@nikofy.ng directly.' });
+      renderNikoMessages();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Send'; }
+    }
+  }
+
+  $$('.nk-niko-chip', nikoDrawer).forEach((b) => {
+    b.onclick = () => sendToOgaNiko(b.dataset.q, b.dataset.q === 'Open a support ticket for me');
+  });
+  $('#nk-niko-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = $('#nk-niko-input');
+    const val = inp?.value || '';
+    if (inp) inp.value = '';
+    sendToOgaNiko(val, false);
+  });
 
   /* ---------- hide developer / demo parts from customers ---------- */
   ['nikofy-api-status', 'bill-api-diagnostic', 'bills-api-badge', 'bill-variations-status'].forEach((id) => {
