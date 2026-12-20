@@ -37,19 +37,20 @@
       <form id="unlock-form" class="grid sm:grid-cols-3 gap-3">
         <input id="api-base" type="url" value="" placeholder="API Base URL (optional, defaults to same origin)"
           class="bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-emerald-500" />
-        <input id="support-token" type="password" required placeholder="Support / Admin Bearer Token"
+        <input id="support-token" type="password" required placeholder="Admin Passcode or Bearer Token"
           class="bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-emerald-500" />
-        <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl px-4 py-2.5 text-sm">
+        <button id="unlock-btn" type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl px-4 py-2.5 text-sm">
           Unlock Desk
         </button>
       </form>
-      <p class="text-xs text-slate-400">Tip: if your team already unlocked on <code class="text-slate-200">/adminpanel</code> in this browser tab, you can also paste that session token here.</p>
+      <p id="unlock-error" class="hidden text-sm text-rose-400 font-semibold"></p>
+      <p class="text-xs text-slate-400">Tip: enter your Sales admin passcode (exchanged via <code class="text-slate-200">/api/admin/unlock</code>) or paste an active session token from <code class="text-slate-200">/adminpanel</code>.</p>
     </section>
 
     <!-- Ticket Lookup -->
     <section id="lookup-card" class="hidden bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-5">
       <form id="lookup-form" class="flex flex-col sm:flex-row gap-3">
-        <input id="ticket-input" type="text" required placeholder="Enter Ticket ID (e.g. NKF-2026-84920)"
+        <input id="ticket-input" type="text" required placeholder="Enter Ticket ID (e.g. NKF-261220-3C33)"
           class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm font-mono uppercase outline-none focus:border-emerald-500" />
         <button type="submit" id="lookup-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl px-6 py-3 text-sm">
           Lookup Ticket
@@ -109,19 +110,52 @@
       if (savedBase) $('api-base').value = savedBase;
       if (getToken()) setUnlocked(true);
 
-      $('unlock-form').addEventListener('submit', (e) => {
+      $('unlock-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const token = $('support-token').value.trim();
-        if (!token) return;
-        sessionStorage.setItem(STORAGE_KEY, token);
-        sessionStorage.setItem(BASE_KEY, $('api-base').value.trim());
-        $('support-token').value = '';
-        setUnlocked(true);
+        const secretOrPasscode = $('support-token').value.trim();
+        const base = $('api-base').value.trim().replace(/\/+$/, '');
+        if (!secretOrPasscode) return;
+
+        $('unlock-error').classList.add('hidden');
+        const btn = $('unlock-btn');
+        btn.disabled = true;
+        btn.textContent = 'Unlocking...';
+
+        try {
+          sessionStorage.setItem(BASE_KEY, base);
+
+          // If the user entered the Sales admin passcode, exchange it for an adminToken first.
+          let tokenToStore = secretOrPasscode;
+          const looksLikeJwt = secretOrPasscode.split('.').length === 3;
+          if (!looksLikeJwt) {
+            const unlockRes = await fetch(`${base}/api/admin/unlock`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ passcode: secretOrPasscode })
+            });
+            const unlockData = await unlockRes.json().catch(() => ({}));
+            if (!unlockRes.ok || !unlockData.adminToken) {
+              throw new Error(unlockData.error || 'Invalid Sales admin passcode.');
+            }
+            tokenToStore = unlockData.adminToken;
+          }
+
+          sessionStorage.setItem(STORAGE_KEY, tokenToStore);
+          $('support-token').value = '';
+          setUnlocked(true);
+        } catch (err) {
+          $('unlock-error').textContent = err.message;
+          $('unlock-error').classList.remove('hidden');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Unlock Desk';
+        }
       });
 
       $('lock-btn').addEventListener('click', () => {
         sessionStorage.removeItem(STORAGE_KEY);
         $('ticket-result').classList.add('hidden');
+        $('lookup-error').classList.add('hidden');
         setUnlocked(false);
       });
 
@@ -136,7 +170,7 @@
         const fields = [
           ['Full Name', user.fullName || user.full_name],
           ['Username', user.username ? '@' + String(user.username).replace(/^@+/, '') : null],
-          ['Email', user.email || t.email],
+          ['Email', user.email || t.user_email || t.email],
           ['Phone', user.phone],
           ['KYC Tier', user.kycTier || user.kyc_tier],
           ['Account Status', user.accountStatus || user.status]
@@ -149,12 +183,26 @@
         const summary = t.aiSummary || t.ai_summary || t.summary || 'No AI summary recorded.';
         $('res-summary').textContent = summary;
 
-        const customerEmail = user.email || t.email || '';
+        const customerEmail = user.email || t.user_email || t.email || '';
         $('res-mailto').href = customerEmail
           ? `mailto:${encodeURIComponent(customerEmail)}?subject=${encodeURIComponent('Re: Nikofy Support Ticket ' + ticketId)}`
           : '#';
 
-        const messages = Array.isArray(t.messages) ? t.messages : Array.isArray(t.transcript) ? t.transcript : [];
+        let messages = Array.isArray(t.transcript_json)
+          ? t.transcript_json
+          : Array.isArray(t.messages)
+            ? t.messages
+            : Array.isArray(t.transcript)
+              ? t.transcript
+              : [];
+
+        if (typeof t.transcript_json === 'string') {
+          try {
+            const parsed = JSON.parse(t.transcript_json);
+            if (Array.isArray(parsed)) messages = parsed;
+          } catch (_) {}
+        }
+
         $('res-transcript').innerHTML = messages.length
           ? messages.map((m) => {
               const isUser = m.role === 'user';
@@ -181,7 +229,7 @@
         try {
           const url = `${getBase()}/api/admin/tickets/lookup?ticketId=${encodeURIComponent(ticketId)}`;
           const res = await fetch(url, {
-            headers: { Authorization: `Bearer ${getToken()}` }
+            headers: { 'x-admin-token': getToken() }
           });
           const data = await res.json().catch(() => ({}));
           if (res.status === 401 || res.status === 403) {
