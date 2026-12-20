@@ -593,7 +593,7 @@ function formatActionTime(dateObj = new Date()) {
 }
 
 function getAssetScale(asset) {
-  return ['BTC', 'ETH', 'BNB', 'SOL'].includes(String(asset || '').toUpperCase()) ? 1e6 : 1e2;
+  return getAssetConfig(asset)?.scale || 100;
 }
 
 function toSafeMinor(amount, scale) {
@@ -602,6 +602,76 @@ function toSafeMinor(amount, scale) {
   const minor = Math.round(num * scale);
   if (!Number.isSafeInteger(minor) || minor <= 0) return null;
   return minor;
+}
+
+// Cached quotes for the starter 9-coin set (refreshed via CoinGecko when available)
+const QUOTE_CACHE = { expiresAt: 0, data: null };
+const COINGECKO_IDS = {
+  USDT: 'tether',
+  USDC: 'usd-coin',
+  BTC: 'bitcoin',
+  ETH: 'ethereum',
+  BNB: 'binancecoin',
+  SOL: 'solana',
+  TRX: 'tron',
+  LTC: 'litecoin',
+  DOGE: 'dogecoin',
+};
+const FALLBACK_USD_PRICES = {
+  USDT: 1,
+  USDC: 1,
+  BTC: 95000,
+  ETH: 3400,
+  BNB: 680,
+  SOL: 210,
+  TRX: 0.25,
+  LTC: 105,
+  DOGE: 0.35,
+};
+
+async function getMarketQuotes() {
+  const now = Date.now();
+  if (QUOTE_CACHE.data && QUOTE_CACHE.expiresAt > now) {
+    return QUOTE_CACHE.data;
+  }
+
+  const usdNgnRate = Number(process.env.USD_NGN_RATE || 1600);
+  const usdPrices = { ...FALLBACK_USD_PRICES };
+
+  try {
+    const ids = Object.values(COINGECKO_IDS).join(',');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const resp = await fetch(
+      `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (resp.ok) {
+      const json = await resp.json();
+      for (const [sym, cgId] of Object.entries(COINGECKO_IDS)) {
+        const p = Number(json?.[cgId]?.usd);
+        if (Number.isFinite(p) && p > 0) usdPrices[sym] = p;
+      }
+    }
+  } catch (_) {
+    // Keep fallback prices on network/rate-limit errors
+  }
+
+  const quotes = {};
+  for (const sym of STARTER_CRYPTO_ASSETS) {
+    const usd = usdPrices[sym] || 1;
+    quotes[sym] = {
+      symbol: sym,
+      usd,
+      ngn: Number((usd * usdNgnRate).toFixed(2)),
+      networks: ASSET_CONFIG[sym]?.networks || [],
+    };
+  }
+
+  QUOTE_CACHE.data = { usdNgnRate, quotes, updatedAt: new Date().toISOString() };
+  QUOTE_CACHE.expiresAt = now + 60_000;
+  return QUOTE_CACHE.data;
 }
 
 async function createNotification(
@@ -627,7 +697,7 @@ async function createNotification(
 }
 
 async function ensureDefaultWallets(client, userId) {
-  const assets = ['NGN', 'USDT', 'USDC', 'BTC', 'ETH', 'BNB', 'SOL'];
+  const assets = ['NGN', ...STARTER_CRYPTO_ASSETS];
   for (const asset of assets) {
     await client.query(
       `INSERT INTO wallets (user_id, asset, currency, network, balance_minor, minor_unit, updated_at)
@@ -698,12 +768,14 @@ async function getUserWallets(client, userId) {
   );
   return rows.map((r) => {
     const minor = Number(r.balance_minor || 0);
-    const scale = getAssetScale(r.asset);
+    const cfg = getAssetConfig(r.asset);
+    const scale = cfg?.scale || 100;
+    const decimals = cfg?.decimals ?? 2;
     return {
       asset: r.asset,
       balanceMinor: minor,
       availableBalanceMinor: minor,
-      balance: Number((minor / scale).toFixed(scale === 1e6 ? 6 : 2)),
+      balance: Number((minor / scale).toFixed(decimals)),
     };
   });
 }
@@ -770,7 +842,6 @@ async function authRequired(req, res, next) {
       return res.status(403).json({ ok: false, error: 'Account is suspended.' });
     }
 
-    // 5-minute server-side inactivity timeout (with 30s write throttling)
     const now = Date.now();
     const lastActiveMs = u.last_active_at ? new Date(u.last_active_at).getTime() : now;
     if (u.last_active_at && now - lastActiveMs > SESSION_IDLE_MS) {
@@ -848,6 +919,18 @@ async function requireKycTier2(client, userId) {
   }
   return { ok: true };
 }
+
+// ============================================================================
+// MARKETS & QUOTES
+// ============================================================================
+app.get('/api/markets/quotes', async (req, res) => {
+  try {
+    const market = await getMarketQuotes();
+    return res.json({ ok: true, ...market, assets: STARTER_CRYPTO_ASSETS });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: 'Could not load market quotes.' });
+  }
+});
 
 // ============================================================================
 // IN-APP NOTIFICATIONS ENDPOINTS
@@ -1265,7 +1348,6 @@ async function handleVerifyOtp(req, res) {
       user = created[0];
     }
 
-    // Single-device enforcement: bump token_version on every login so any previous device is logged out
     const { rows: bumpedRows } = await client.query(
       `UPDATE users
        SET token_version = COALESCE(token_version, 0) + 1,
@@ -1810,9 +1892,10 @@ app.post('/api/kyc/verify', authRequired, async (req, res) => {
 async function handleTradeExecute(req, res) {
   const side = String(req.body?.side || '').toUpperCase();
   const asset = String(req.body?.asset || '').toUpperCase();
+  const assetCfg = getAssetConfig(asset);
   const rateNgn = Number(req.body?.rateNgn || 0);
-  if (!['BUY', 'SELL'].includes(side) || !asset || !Number.isFinite(rateNgn) || !(rateNgn > 0)) {
-    return res.status(400).json({ ok: false, error: 'Invalid trade parameters.' });
+  if (!['BUY', 'SELL'].includes(side) || !assetCfg || !assetCfg.enabledTrade || !Number.isFinite(rateNgn) || !(rateNgn > 0)) {
+    return res.status(400).json({ ok: false, error: 'Invalid trade parameters or unsupported asset.' });
   }
 
   const client = await pool.connect();
@@ -1833,8 +1916,8 @@ async function handleTradeExecute(req, res) {
       return res.status(403).json({ ok: false, error: 'Account is frozen. Upgrade to Tier 2 (NIN) to trade.' });
     }
 
-    const scale = getAssetScale(asset);
-    const decimals = scale === 1e6 ? 6 : 2;
+    const scale = assetCfg.scale;
+    const decimals = assetCfg.decimals;
     const ref = makeRef('TRD');
 
     if (side === 'BUY') {
@@ -2972,7 +3055,6 @@ app.post('/api/support/chat', supportChatLimiter, async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Please type your message for Oga Niko.' });
   }
 
-  // Optional soft auth decode (chat works for signed-in and pre-login users)
   let userId = null;
   const authHeader = String(req.headers.authorization || '');
   if (authHeader.startsWith('Bearer ')) {
@@ -3017,7 +3099,10 @@ app.post('/api/support/chat', supportChatLimiter, async (req, res) => {
       );
     } catch (err) {
       console.error('/api/support/chat ticket insert error:', err);
-      ticketId = null;
+      return res.status(500).json({
+        ok: false,
+        error: 'Could not save support ticket right now. Please try again.',
+      });
     }
   }
 
@@ -3149,14 +3234,15 @@ app.get('/api/admin/tickets/lookup', requireSalesAdmin, async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Enter a Ticket ID, email, or reference.' });
   }
   try {
-    const pattern = `%${q.replace(/[%_\\]/g, '')}%`;
+    const escaped = q.replace(/[%_\\]/g, '\\$&');
+    const pattern = `%${escaped}%`;
     const { rows } = await pool.query(
       `SELECT ticket_id, user_id, user_email, category, subject, reference_code, ai_summary, transcript_json, status, created_at
        FROM support_tickets
        WHERE LOWER(ticket_id) = LOWER($1)
-          OR ticket_id ILIKE $2
-          OR COALESCE(user_email, '') ILIKE $2
-          OR COALESCE(reference_code, '') ILIKE $2
+          OR ticket_id ILIKE $2 ESCAPE '\\'
+          OR COALESCE(user_email, '') ILIKE $2 ESCAPE '\\'
+          OR COALESCE(reference_code, '') ILIKE $2 ESCAPE '\\'
        ORDER BY created_at DESC
        LIMIT 10`,
       [q, pattern]
