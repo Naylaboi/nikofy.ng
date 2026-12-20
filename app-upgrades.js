@@ -34,6 +34,8 @@
   @keyframes nkf{50%{transform:translate(-20px,15px)}}
   .nk-eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:0;padding:6px;opacity:.7;color:inherit}
   .nk-ok{color:#059669}.nk-bad{color:#e11d48}
+  .nk-vpn-banner{border-radius:16px;padding:12px 14px;font-size:12px;line-height:1.45;background:rgba(225,29,72,.12);border:1px solid rgba(225,29,72,.35);color:#be123c}
+  .dark .nk-vpn-banner{background:rgba(244,63,94,.16);border-color:rgba(244,63,94,.4);color:#fda4af}
   .nk-succ{position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(6,14,26,.94);backdrop-filter:blur(6px);color:#fff;text-align:center;padding:24px;animation:nkin .25s ease}
   .nk-succ.out{opacity:0;transition:opacity .25s}
   @keyframes nkin{from{opacity:0}}
@@ -199,6 +201,31 @@
   };
   $$('input[type=password]').forEach(addEye);
 
+  /* ---------- VPN / insecure connection login banner ---------- */
+  const signInFormEl = $('#form-signin');
+  let vpnBanner = $('#nk-vpn-banner');
+  if (signInFormEl && !vpnBanner) {
+    vpnBanner = document.createElement('div');
+    vpnBanner.id = 'nk-vpn-banner';
+    vpnBanner.className = 'nk-vpn-banner hidden';
+    signInFormEl.prepend(vpnBanner);
+    signInFormEl.insertAdjacentHTML(
+      'beforeend',
+      '<p class="text-[11px] text-slate-500 dark:text-slate-400 text-center">🛡️ For your security, sign-in is blocked over VPNs, proxies, and Tor.</p>'
+    );
+  }
+  function showVpnBlockNotice(data) {
+    const baseMsg =
+      data?.error ||
+      'For your security, Nikofy does not allow sign-in over a VPN, proxy, Tor, or suspicious network. Please turn off your VPN and try again.';
+    const fullMsg = data?.incidentId ? `${baseMsg} (Ref: ${data.incidentId})` : baseMsg;
+    if (vpnBanner) {
+      vpnBanner.innerHTML = `<strong>Connection Blocked:</strong> ${esc(fullMsg)}`;
+      vpnBanner.classList.remove('hidden');
+    }
+    if (typeof showToast === 'function') showToast(fullMsg, 'error');
+  }
+
   /* ---------- session revocation + 5-min idle logout ---------- */
   function clearLocalSession(keepTheme) {
     const theme = keepTheme || appState.theme;
@@ -251,7 +278,7 @@
     forceSessionLogout('Signed out.', true);
   };
 
-  /* ---------- idempotency keys + sign-up extras + 401 guard ---------- */
+  /* ---------- idempotency keys + sign-up extras + 401/403 guards ---------- */
   const DEPOSIT = /\/api\/(deposits\/ngn\/paystack\/verify|ngn\/deposit\/verify)/;
   const MONEY = /\/api\/(p2p\/(send|transfer)|withdrawals|ngn\/withdraw|bank\/withdraw|crypto\/(external\/send|withdraw)|trade\/|bills\/pay|gaming\/topup)/;
   const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random());
@@ -285,7 +312,14 @@
     const p = _f(url, opt);
     const isAuthApi = su.startsWith(API_BASE_URL) && !/\/api\/auth\/(login|register|otp|password)/.test(su) && !/\/api\/admin\/unlock/.test(su);
 
-    const handleUnauthorized = (res) => {
+    const handleAuthGuards = (res) => {
+      if (res.status === 403 && /\/api\/auth\/login/.test(su)) {
+        res.clone().json().then((d) => {
+          if (d?.code === 'INSECURE_CONNECTION_BLOCKED') {
+            showVpnBlockNotice(d);
+          }
+        }).catch(() => {});
+      }
       if (res.status === 401 && isAuthApi && appState.authToken) {
         res.clone().json().then((d) => {
           if (d?.code === 'SESSION_REVOKED' || d?.code === 'SESSION_IDLE_TIMEOUT') {
@@ -296,11 +330,11 @@
     };
 
     if (!(method === 'POST' && (MONEY.test(su) || DEPOSIT.test(su)))) {
-      return p.then((res) => { handleUnauthorized(res); return res; });
+      return p.then((res) => { handleAuthGuards(res); return res; });
     }
     return p.then(
       (res) => {
-        handleUnauthorized(res);
+        handleAuthGuards(res);
         const t = { at: Date.now(), ok: false };
         t.done = res.clone().json().then((d) => { t.ok = res.ok && d.ok !== false; if (!t.ok) t.error = d.error || d.message; }).catch(() => {});
         window.__nkTx = t;
