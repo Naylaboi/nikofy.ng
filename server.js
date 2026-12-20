@@ -114,6 +114,7 @@ function createRateLimiter({ windowMs, max, keyPrefix }) {
 const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'auth' });
 const adminUnlockLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 15, keyPrefix: 'admin-unlock' });
 const moneyLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, keyPrefix: 'money' });
+const supportChatLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 25, keyPrefix: 'support-chat' });
 
 // Base64 image payload guards
 const MAX_IMAGE_CHARS = 2_500_000; // ~1.8 MB base64 string cap
@@ -266,6 +267,25 @@ async function initDatabase() {
       path TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS support_tickets (
+      id BIGSERIAL PRIMARY KEY,
+      ticket_id VARCHAR(32) UNIQUE NOT NULL,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      user_email VARCHAR(255),
+      category VARCHAR(40) NOT NULL DEFAULT 'GENERAL',
+      language_mode VARCHAR(16) NOT NULL DEFAULT 'PIDGIN',
+      subject VARCHAR(160) NOT NULL,
+      reference_code VARCHAR(120),
+      ai_summary TEXT NOT NULL,
+      transcript_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+      status VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS support_tickets_created_idx
+      ON support_tickets (created_at DESC, id DESC);
 
     CREATE TABLE IF NOT EXISTS wallets (
       id SERIAL PRIMARY KEY,
@@ -2811,6 +2831,210 @@ app.post('/api/webhooks/gsubz', (req, res) => {
 });
 
 // ============================================================================
+// OGA NIKO AI SUPPORT & TICKET ESCALATION
+// ============================================================================
+function makeTicketId() {
+  const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+  const rand = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `NKF-${stamp}-${rand}`;
+}
+
+function detectSupportIntent(text = '') {
+  const t = String(text || '').toLowerCase();
+  if (/vpn|proxy|403|blocked|connection/.test(t)) return 'VPN_LOGIN';
+  if (/scam|thief|fake|opay|moniepoint|dm|otp/.test(t)) return 'SCAM_SAFETY';
+  if (/nepa|meter|disco|token|dstv|gotv|airtime|data|bill|vtpass/.test(t)) return 'BILLS_TOKEN';
+  if (/coin|cp|diamond|pubg|free fire|codm|efootball|game/.test(t)) return 'GAMING_TOPUP';
+  if (/gift\s*card|steam|apple|itunes|amazon/.test(t)) return 'GIFT_CARD';
+  if (/hang|stuck|pending|deposit|paystack|withdraw|transfer|p2p|missing|money|balance/.test(t)) return 'TX_ISSUE';
+  if (/usdt|btc|eth|crypto|buy|sell|rate/.test(t)) return 'CRYPTO_TRADE';
+  return 'GENERAL';
+}
+
+function buildFallbackOgaNikoReply({ intent, ticketId }) {
+  const ticketLine = ticketId
+    ? `\n\nTicket ID: **${ticketId}** — tap **Email Support** to send this to \`support@nikofy.ng\` with the Ticket ID in the subject.`
+    : '';
+
+  switch (intent) {
+    case 'SCAM_SAFETY':
+      return (
+        'Abeg shine your eye well well! Oga Niko no go ever DM you first for WhatsApp or Telegram, ' +
+        'and we no go ever ask for your password, 4-digit passcode, PIN, or 6-digit OTP. ' +
+        'Only fund inside Nikofy—no personal OPay or Moniepoint account. If anybody disturb you, block am sharp sharp.'
+      );
+    case 'VPN_LOGIN':
+      return (
+        'No wahala, na security guard stop that login. Turn off your VPN, proxy, or private relay, ' +
+        'switch to your normal mobile data or Wi-Fi, then try sign in again.' +
+        ticketLine
+      );
+    case 'TX_ISSUE':
+      return (
+        'Ah sorry oga, no vex—money no dey just vanish for Nikofy. I no fit check bank or Paystack settlement directly from chat, ' +
+        'so drop your reference number, amount, and time. I don open ticket for you so support fit trace am.' +
+        ticketLine
+      );
+    case 'BILLS_TOKEN':
+      return (
+        'If NEPA token, data, or TV never drop, check **Ledger** first to see if e show pending or failed. ' +
+        'Send your meter/smartcard/phone number and reference—no send PIN or OTP—make support check am.' +
+        ticketLine
+      );
+    case 'GAMING_TOPUP':
+      return (
+        'For CODM, Free Fire, or eFootball top-up, confirm your Player ID / Server ID and pack name. ' +
+        'If e delay, keep your reference handy so team fit verify with provider.' +
+        ticketLine
+      );
+    case 'CRYPTO_TRADE':
+      return (
+        'Rates dey move, so no trust anybody wey quote random rate outside. Open **Assets** or **Trade** inside Nikofy to see the live rate before you buy or sell.'
+      );
+    default:
+      return (
+        'I hear you well well! Tell me wetin happen—deposit wey hang, NEPA token, VPN block, or P2P—plus any reference ID if you get am. ' +
+        'Remember: never share password, passcode, or OTP.' +
+        ticketLine
+      );
+  }
+}
+
+function buildTicketSummary(messages = [], intent = 'GENERAL', referenceCode = '') {
+  const userMsgs = messages.filter((m) => m.role === 'user').map((m) => String(m.text || '').trim());
+  const latest = userMsgs.slice(-3).join(' | ').slice(0, 500) || 'User requested support escalation.';
+  return [
+    `Intent: ${intent}`,
+    referenceCode ? `Reference: ${referenceCode}` : 'Reference: Not provided',
+    `Issue Summary: ${latest}`,
+    'Suggested Action: Verify ledger/provider logs, confirm no PII/OTP was shared, and reply to user email.',
+  ].join('\n');
+}
+
+async function maybeGenerateAiReply({ messages }) {
+  const apiKey = String(process.env.SUPPORT_AI_API_KEY || '').trim();
+  const baseUrl = String(process.env.SUPPORT_AI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/$/, '');
+  const model = String(process.env.SUPPORT_AI_MODEL || 'gemini-3.8-flash').trim();
+  if (!apiKey) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        max_tokens: 280,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are Oga Niko, 24/7 AI support for Nikofy.ng. Speak clear English + natural Nigerian Pidgin. ' +
+              'Never quote hardcoded crypto rates; tell users to check live rates in Assets/Trade. ' +
+              'Never claim you checked bank/Paystack/VTpass logs or can issue refunds. ' +
+              'NEVER ask for password, passcode, PIN, BVN/NIN, or OTP. Warn against scammers. ' +
+              'Keep replies concise and direct users to email support@nikofy.ng with their Ticket ID for escalations.',
+          },
+          ...messages.slice(-8).map((m) => ({
+            role: m.role === 'assistant' ? 'assistant' : 'user',
+            content: String(m.text || '').slice(0, 1000),
+          })),
+        ],
+      }),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => ({}));
+    const text = data?.choices?.[0]?.message?.content?.trim();
+    return text || null;
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.post('/api/support/chat', supportChatLimiter, async (req, res) => {
+  const rawMessages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+  const lastUserMsg = String(req.body?.message || rawMessages[rawMessages.length - 1]?.text || '').trim();
+  const createTicket = Boolean(req.body?.createTicket);
+  const referenceCode = String(req.body?.referenceCode || '').trim().slice(0, 120);
+  const userEmail = String(req.body?.email || '').trim().toLowerCase().slice(0, 255) || null;
+
+  if (!lastUserMsg) {
+    return res.status(400).json({ ok: false, error: 'Please type your message for Oga Niko.' });
+  }
+
+  // Optional soft auth decode (chat works for signed-in and pre-login users)
+  let userId = null;
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.startsWith('Bearer ')) {
+    try {
+      const payload = jwt.verify(authHeader.slice(7).trim(), JWT_SECRET);
+      userId = Number(payload?.userId) || null;
+    } catch (_) {}
+  }
+
+  const normalizedMessages = rawMessages.length
+    ? rawMessages.slice(-12).map((m) => ({
+        role: m?.role === 'assistant' ? 'assistant' : 'user',
+        text: String(m?.text || '').slice(0, 1200),
+        at: m?.at || new Date().toISOString(),
+      }))
+    : [{ role: 'user', text: lastUserMsg.slice(0, 1200), at: new Date().toISOString() }];
+
+  const intent = detectSupportIntent(lastUserMsg);
+  const shouldOpenTicket = createTicket || intent === 'TX_ISSUE' || intent === 'BILLS_TOKEN';
+
+  let ticketId = null;
+  const aiSummary = buildTicketSummary(normalizedMessages, intent, referenceCode);
+
+  if (shouldOpenTicket) {
+    ticketId = makeTicketId();
+    const subject = `${intent.replace(/_/g, ' ')} — ${lastUserMsg.slice(0, 80)}`;
+    try {
+      await pool.query(
+        `INSERT INTO support_tickets
+          (ticket_id, user_id, user_email, category, language_mode, subject, reference_code, ai_summary, transcript_json, status)
+         VALUES ($1, $2, $3, $4, 'PIDGIN', $5, $6, $7, $8::jsonb, 'OPEN')`,
+        [
+          ticketId,
+          userId,
+          userEmail,
+          intent,
+          subject,
+          referenceCode || null,
+          aiSummary,
+          JSON.stringify(normalizedMessages),
+        ]
+      );
+    } catch (err) {
+      console.error('/api/support/chat ticket insert error:', err);
+      ticketId = null;
+    }
+  }
+
+  const aiReply =
+    (await maybeGenerateAiReply({ messages: normalizedMessages })) ||
+    buildFallbackOgaNikoReply({ intent, ticketId });
+
+  return res.json({
+    ok: true,
+    assistant: 'Oga Niko',
+    intent,
+    reply: aiReply,
+    ticketId,
+    aiSummary,
+    supportEmail: 'support@nikofy.ng',
+  });
+});
+
+// ============================================================================
 // SALES & ADMIN CONSOLE (STANDALONE PASSCODE GATE)
 // ============================================================================
 const SALES_ADMIN_PASSCODE = process.env.SALES_ADMIN_PASSCODE || '';
@@ -2916,6 +3140,34 @@ function requireSalesAdmin(req, res, next) {
     return res.status(401).json({ ok: false, error: 'Sales admin session expired. Enter password again.' });
   }
 }
+
+app.get('/api/admin/tickets/lookup', requireSalesAdmin, async (req, res) => {
+  const q = String(req.query?.ticketId || req.query?.q || '').trim().slice(0, 120);
+  if (!q) {
+    return res.status(400).json({ ok: false, error: 'Enter a Ticket ID, email, or reference.' });
+  }
+  try {
+    const pattern = `%${q.replace(/[%_\\]/g, '')}%`;
+    const { rows } = await pool.query(
+      `SELECT ticket_id, user_id, user_email, category, subject, reference_code, ai_summary, transcript_json, status, created_at
+       FROM support_tickets
+       WHERE LOWER(ticket_id) = LOWER($1)
+          OR ticket_id ILIKE $2
+          OR COALESCE(user_email, '') ILIKE $2
+          OR COALESCE(reference_code, '') ILIKE $2
+       ORDER BY created_at DESC
+       LIMIT 10`,
+      [q, pattern]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ ok: false, error: 'No support ticket matched that search.' });
+    }
+    return res.json({ ok: true, tickets: rows, ticket: rows[0] });
+  } catch (err) {
+    console.error('/api/admin/tickets/lookup error:', err);
+    return res.status(500).json({ ok: false, error: 'Failed to look up support ticket.' });
+  }
+});
 
 app.get('/api/admin/overview', requireSalesAdmin, async (req, res) => {
   try {
