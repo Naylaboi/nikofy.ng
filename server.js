@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { Pool } = require('pg');
 const sgMail = require('@sendgrid/mail');
 const { createLoginConnectionGuard } = require('./security/connectionGuard');
+const { ASSET_CONFIG, STARTER_CRYPTO_ASSETS, getAssetConfig } = require('./config/assets');
 
 const app = express();
 app.set('trust proxy', 1); // Accurate req.ip behind Render's reverse proxy
