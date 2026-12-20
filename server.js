@@ -4,6 +4,7 @@ try {
   // Render injects environment variables directly into process.env
 }
 
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
@@ -162,7 +163,7 @@ app.use(async (req, res, next) => {
   }
   if (!userId) return next();
 
-  const path = req.path.slice(0, 160);
+  const pathName = req.path.slice(0, 160);
   const bodyHash = hashRequestBody(req.body);
 
   try {
@@ -171,7 +172,7 @@ app.use(async (req, res, next) => {
        VALUES ($1, $2, $3, $4::jsonb)
        ON CONFLICT DO NOTHING
        RETURNING 1`,
-      [userId, key, path, JSON.stringify({ __inflight: true, __bodyHash: bodyHash })]
+      [userId, key, pathName, JSON.stringify({ __inflight: true, __bodyHash: bodyHash })]
     );
 
     if (!ins.rowCount) {
@@ -179,7 +180,7 @@ app.use(async (req, res, next) => {
         `SELECT status_code, response_json
          FROM idempotency_keys
          WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
-        [userId, key, path]
+        [userId, key, pathName]
       );
       const stored = rows[0]?.response_json;
       if (stored && stored.__bodyHash && stored.__bodyHash !== bodyHash) {
@@ -201,13 +202,13 @@ app.use(async (req, res, next) => {
       const q = res.statusCode >= 400
         ? pool.query(
             `DELETE FROM idempotency_keys WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
-            [userId, key, path]
+            [userId, key, pathName]
           )
         : pool.query(
             `UPDATE idempotency_keys
              SET status_code = $4, response_json = $5::jsonb
              WHERE user_id = $1 AND idem_key = $2 AND path = $3`,
-            [userId, key, path, res.statusCode, JSON.stringify({ ...body, __bodyHash: bodyHash })]
+            [userId, key, pathName, res.statusCode, JSON.stringify({ ...body, __bodyHash: bodyHash })]
           );
       q.catch(() => {});
       return origJson(body);
@@ -3556,6 +3557,11 @@ app.patch('/api/admin/users/:id/freeze', requireSalesAdmin, async (req, res) => 
     console.error('/api/admin/users/:id/freeze error:', err);
     return res.status(500).json({ ok: false, error: 'Could not update account freeze status.' });
   }
+});
+
+// Customer Support Desk HTML route
+app.get(['/supportpanel', '/supportpanel.html'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'supportpanel.html')); // adjust folder if your HTML files live at root
 });
 
 // Periodically prune expired rate-limit buckets to bound memory usage
