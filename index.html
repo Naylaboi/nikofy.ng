@@ -338,45 +338,78 @@
     .service-body h3 { font-size: 1.05rem; margin-bottom: 0.3rem; }
     .service-body p { color: var(--muted); font-size: 0.88rem; }
 
-    /* Founders / Leadership */
+    /* Leadership Modal (compact text, hidden until clicked) */
+    .nk-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .nk-modal.open { display: flex; animation: pop 0.2s ease; }
+    .nk-modal-box {
+      width: 100%;
+      max-width: 440px;
+      max-height: 85vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.15rem;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .nk-modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.9rem;
+    }
+    .nk-modal-head h2 { font-size: 1.05rem; }
+    .nk-modal-close {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.3rem 0.65rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
     .founders-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-      gap: 1.35rem;
+      gap: 0.75rem;
     }
     .founder-card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 1.5rem;
+      border-radius: 12px;
+      padding: 0.9rem;
       display: flex;
       flex-direction: column;
-      gap: 0.9rem;
-      transition: transform 0.3s ease, border-color 0.3s ease, opacity 0.7s ease;
+      gap: 0.5rem;
     }
-    .founder-card:hover {
-      transform: translateY(-4px);
-      border-color: var(--accent);
-    }
-    .js .founder-card:not(.show) { opacity: 0; transform: translateY(24px); }
-    .founder-head { display: flex; align-items: center; gap: 0.9rem; }
+    .founder-head { display: flex; align-items: center; gap: 0.65rem; }
     .founder-avatar {
-      width: 48px;
-      height: 48px;
-      border-radius: 14px;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
       display: grid;
       place-items: center;
       font-weight: 800;
-      font-size: 1rem;
+      font-size: 0.82rem;
       color: #fff;
       flex: none;
     }
     .founder-avatar.founder { background: linear-gradient(135deg, #064e3b, #10b981); }
     .founder-avatar.cofounder { background: linear-gradient(135deg, #1e3a8a, #2563eb); }
-    .founder-name { font-size: 1.08rem; font-weight: 700; line-height: 1.25; }
-    .founder-alias { color: var(--accent); font-size: 0.9rem; font-weight: 600; }
-    .founder-role { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
-    .founder-bio { color: var(--muted); font-size: 0.94rem; line-height: 1.65; }
+    .founder-name { font-size: 0.92rem; font-weight: 700; line-height: 1.2; }
+    .founder-alias { color: var(--accent); font-size: 0.8rem; font-weight: 600; }
+    .founder-role { color: var(--muted); font-size: 0.75rem; font-weight: 600; }
+    .founder-bio { color: var(--muted); font-size: 0.82rem; line-height: 1.5; }
     .founder-bio strong { color: var(--text); }
 
     /* FAQ */
@@ -407,7 +440,7 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; }
       .hero > * { opacity: 1; transform: none; }
-      .js .service-card:not(.show), .js .founder-card:not(.show) { opacity: 1; transform: none; }
+      .js .service-card:not(.show) { opacity: 1; transform: none; }
     }
 
     /* Welcome splash: shown for at least 1.5 seconds when someone first opens the site */
@@ -602,39 +635,6 @@
       </div>
     </section>
 
-    <section class="section" id="founders">
-      <h2 class="section-title">Founders &amp; Leadership</h2>
-      <p class="section-sub">Conceived and built from scratch by two Imo State University coursemates.</p>
-
-      <div class="founders-grid">
-        <article class="founder-card">
-          <div class="founder-head">
-            <div class="founder-avatar founder" aria-hidden="true">NN</div>
-            <div>
-              <h3 class="founder-name">Nelson Ikenna Nzeribe <span class="founder-alias">(Naylaboi)</span></h3>
-              <p class="founder-role">Founder &amp; CEO</p>
-            </div>
-          </div>
-          <p class="founder-bio">
-            Popularly known across social media as <strong>Naylaboi</strong>, Nelson Ikenna Nzeribe is a final-year Microbiology student at Imo State University (IMSU). He came up with the original concept for Nikofy to unify gaming top-ups, bills, and crypto in one dashboard, and built the entire platform from scratch with the help of his co-founder.
-          </p>
-        </article>
-
-        <article class="founder-card">
-          <div class="founder-head">
-            <div class="founder-avatar cofounder" aria-hidden="true">LC</div>
-            <div>
-              <h3 class="founder-name">Lucky Chimobi Chinedu</h3>
-              <p class="founder-role">Co-Founder</p>
-            </div>
-          </div>
-          <p class="founder-bio">
-            A final-year Microbiology student at Imo State University (IMSU) and coursemate to Nelson, Lucky Chimobi Chinedu teamed up with him from day one to turn the idea into reality—helping architect, build, and refine the entire Nikofy application from scratch for everyday Nigerian users.
-          </p>
-        </article>
-      </div>
-    </section>
-
     <section class="faq" id="faq">
       <h2 class="section-title">Frequently asked questions</h2>
       <p class="section-sub">Quick answers before you sign up.</p>
@@ -665,6 +665,42 @@
       </details>
     </section>
   </main>
+
+  <div id="leadershipModal" class="nk-modal" role="dialog" aria-modal="true" aria-labelledby="leadershipTitle">
+    <div class="nk-modal-box">
+      <div class="nk-modal-head">
+        <h2 id="leadershipTitle">Founders &amp; Leadership</h2>
+        <button type="button" class="nk-modal-close" id="closeLeadership">Close</button>
+      </div>
+      <div class="founders-grid">
+        <article class="founder-card">
+          <div class="founder-head">
+            <div class="founder-avatar founder" aria-hidden="true">NN</div>
+            <div>
+              <h3 class="founder-name">Nelson Ikenna Nzeribe <span class="founder-alias">(Naylaboi)</span></h3>
+              <p class="founder-role">Founder &amp; CEO</p>
+            </div>
+          </div>
+          <p class="founder-bio">
+            Popularly known as <strong>Naylaboi</strong>, Nelson Ikenna Nzeribe is a final-year Microbiology student at Imo State University (IMSU). He came up with the idea for Nikofy and built the platform from scratch alongside his co-founder.
+          </p>
+        </article>
+
+        <article class="founder-card">
+          <div class="founder-head">
+            <div class="founder-avatar cofounder" aria-hidden="true">LC</div>
+            <div>
+              <h3 class="founder-name">Lucky Chimobi Chinedu</h3>
+              <p class="founder-role">Co-Founder</p>
+            </div>
+          </div>
+          <p class="founder-bio">
+            A final-year Microbiology student at Imo State University (IMSU) and coursemate to Nelson, Lucky teamed up with him from day one to help architect, build, and refine the entire Nikofy app from scratch.
+          </p>
+        </article>
+      </div>
+    </div>
+  </div>
 
   <footer>
     <div class="footer-grid">
@@ -733,6 +769,26 @@
       }
     });
 
+    // Leadership modal open/close
+    const leadershipModal = document.getElementById('leadershipModal');
+    const closeLeadership = document.getElementById('closeLeadership');
+    const openLeadershipModal = (e) => {
+      e.preventDefault();
+      menuToggle.classList.remove('open');
+      dropdownMenu.classList.remove('show');
+      leadershipModal.classList.add('open');
+    };
+    document.querySelectorAll('a[href="#founders"]').forEach((link) => {
+      link.addEventListener('click', openLeadershipModal);
+    });
+    closeLeadership.addEventListener('click', () => leadershipModal.classList.remove('open'));
+    leadershipModal.addEventListener('click', (e) => {
+      if (e.target === leadershipModal) leadershipModal.classList.remove('open');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') leadershipModal.classList.remove('open');
+    });
+
     // Lets Nikofy be installed from the home screen
     if ('serviceWorker' in navigator) {
       addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
@@ -760,7 +816,7 @@
           }
         });
       }, { threshold: 0.15 });
-      document.querySelectorAll('.service-card, .founder-card').forEach((c) => io.observe(c));
+      document.querySelectorAll('.service-card').forEach((c) => io.observe(c));
     }
   </script>
   <script>
