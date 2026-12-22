@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About Us — Nikofy</title>
+  <meta name="description" content="Learn about Nikofy, a Nigerian digital services platform launched in 2026, and meet its founders Nelson Ikenna Nzeribe (Naylaboi) and Lucky Chimobi Chinedu." />
+  <meta name="theme-color" content="#064e3b" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Nikofy" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "AboutPage",
+      "name": "About Nikofy",
+      "url": "https://nikofy.ng/about.html",
+      "mainEntity": {
+        "@type": "Organization",
+        "@id": "https://nikofy.ng/#organization",
+        "name": "Nikofy",
+        "url": "https://nikofy.ng/",
+        "logo": "https://nikofy.ng/assets/logo-dark.jpg",
+        "email": "support@nikofy.ng",
+        "foundingDate": "2026",
+        "description": "Nikofy is a Nigerian digital services platform uniting gaming top-ups, utility bill payments, mobile airtime and data recharges, and cryptocurrency wallet management in a single, security-focused dashboard.",
+        "areaServed": {
+          "@type": "Country",
+          "name": "Nigeria"
+        },
+        "founder": [
+          {
+            "@type": "Person",
+            "@id": "https://nikofy.ng/#founder",
+            "name": "Nelson Ikenna Nzeribe",
+            "alternateName": "Naylaboi",
+            "jobTitle": "Founder & CEO",
+            "affiliation": {
+              "@type": "CollegeOrUniversity",
+              "name": "Imo State University"
+            },
+            "description": "Nelson Ikenna Nzeribe, widely known across social media as Naylaboi, is a final-year Microbiology student at Imo State University (IMSU) and the Founder & CEO of Nikofy. He conceived the platform to solve everyday digital payment fragmentation in Nigeria and led its architecture, design, and engineering from the ground up alongside his co-founder."
+          },
+          {
+            "@type": "Person",
+            "@id": "https://nikofy.ng/#cofounder",
+            "name": "Lucky Chimobi Chinedu",
+            "jobTitle": "Co-Founder",
+            "affiliation": {
+              "@type": "CollegeOrUniversity",
+              "name": "Imo State University"
+            },
+            "description": "Lucky Chimobi Chinedu is a final-year Microbiology student at Imo State University (IMSU) and Co-Founder of Nikofy. Working closely with Nelson from inception, he contributed across product development, systems integration, quality assurance, and operational execution to bring Nikofy to life."
+          }
+        ]
+      }
+    }
+  </script>
+  <style>
+    :root[data-theme="dark"] {
+      --bg: #080d16;
+      --surface: #0f172a;
+      --card: #131d33;
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #10b981;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.1);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #059669;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      transition: background 0.25s ease, color 0.25s ease;
+      overflow-x: hidden;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.9rem 6%;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      transition: box-shadow 0.3s ease;
+    }
+    header.scrolled { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
+
+    .brand-link { display: flex; align-items: center; text-decoration: none; }
+    .brand-link img { height: 42px; width: auto; object-fit: contain; }
+    .brand-link .logo-dark,
+    .brand-link .logo-light { display: none; }
+    :root[data-theme="dark"] .brand-link .logo-dark { display: block; }
+    :root[data-theme="light"] .brand-link .logo-light { display: block; }
+
+    .header-controls { display: flex; align-items: center; gap: 0.65rem; }
+
+    .theme-btn,
+    .menu-btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .theme-btn { font-size: 1.15rem; }
+    .menu-btn {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 5px;
+    }
+    .menu-btn span {
+      width: 20px;
+      height: 2px;
+      background: var(--text);
+      border-radius: 2px;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    .menu-btn.open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+    .menu-btn.open span:nth-child(2) { opacity: 0; }
+    .menu-btn.open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+    .dropdown {
+      position: fixed;
+      top: 72px;
+      right: 6%;
+      width: 230px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 0.5rem;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+      display: none;
+      flex-direction: column;
+      gap: 0.35rem;
+      z-index: 99;
+    }
+    .dropdown.show { display: flex; }
+    .dropdown a {
+      text-decoration: none;
+      color: var(--text);
+      padding: 0.7rem 0.9rem;
+      border-radius: 9px;
+      font-size: 0.95rem;
+      font-weight: 500;
+    }
+    .dropdown a:hover { background: rgba(37, 99, 235, 0.12); }
+    .dropdown a.primary-item {
+      background: var(--primary);
+      color: #ffffff;
+      text-align: center;
+      font-weight: 600;
+    }
+
+    main { max-width: 980px; margin: 0 auto; padding: 3.5rem 6% 4.5rem; }
+
+    .pill {
+      display: inline-block;
+      padding: 0.3rem 0.85rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 1rem;
+    }
+
+    .page-hero h1 {
+      font-size: clamp(1.9rem, 4.2vw, 2.8rem);
+      line-height: 1.18;
+      margin-bottom: 1rem;
+    }
+    .page-hero p {
+      color: var(--muted);
+      font-size: 1.05rem;
+      max-width: 720px;
+    }
+
+    .section { margin-top: 3.25rem; }
+    .section h2 {
+      font-size: 1.45rem;
+      margin-bottom: 0.5rem;
+    }
+    .section-lead {
+      color: var(--muted);
+      font-size: 0.98rem;
+      margin-bottom: 1.5rem;
+      max-width: 700px;
+    }
+
+    .mission-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1.1rem;
+    }
+    .info-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.35rem;
+    }
+    .info-card h3 {
+      font-size: 1rem;
+      margin-bottom: 0.45rem;
+      color: var(--text);
+    }
+    .info-card p {
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .founders-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.35rem;
+    }
+    @media (min-width: 780px) {
+      .founders-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .founder-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.6rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .founder-head {
+      display: flex;
+      align-items: center;
+      gap: 0.95rem;
+    }
+    .founder-avatar {
+      width: 54px;
+      height: 54px;
+      border-radius: 16px;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 1.1rem;
+      color: #fff;
+      flex: none;
+    }
+    .founder-avatar.founder { background: linear-gradient(135deg, #064e3b, #10b981); }
+    .founder-avatar.cofounder { background: linear-gradient(135deg, #1e3a8a, #2563eb); }
+
+    .founder-name {
+      font-size: 1.12rem;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .founder-alias {
+      color: var(--accent);
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .founder-role {
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-top: 0.15rem;
+    }
+    .founder-bio {
+      font-size: 0.94rem;
+      color: var(--muted);
+      line-height: 1.68;
+    }
+    .founder-bio strong { color: var(--text); }
+
+    .focus-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-top: 0.25rem;
+    }
+    .focus-tags span {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.12);
+      color: var(--accent);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+    }
+
+    .transparency-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.5rem;
+      display: grid;
+      gap: 0.75rem;
+    }
+    .transparency-box p {
+      font-size: 0.94rem;
+      color: var(--muted);
+    }
+    .transparency-box a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .transparency-box a:hover { text-decoration: underline; }
+
+    footer {
+      padding: 3rem 6% 1.5rem;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .footer-grid {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      gap: 2rem;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    }
+    .footer-grid h4 { color: var(--text); font-size: 0.95rem; margin-bottom: 0.7rem; }
+    .footer-grid a { display: block; color: var(--muted); text-decoration: none; padding: 0.2rem 0; }
+    .footer-grid a:hover { color: var(--primary); }
+    .footer-bottom {
+      max-width: 1120px;
+      margin: 2rem auto 0;
+      padding-top: 1.2rem;
+      border-top: 1px solid var(--border);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="index.html" class="brand-link" aria-label="Nikofy Home">
+      <img src="assets/logo-dark.jpg" alt="Nikofy Dark Logo" class="logo-dark" />
+      <img src="assets/logo-light.jpg" alt="Nikofy Light Logo" class="logo-light" />
+    </a>
+
+    <div class="header-controls">
+      <button class="theme-btn" id="themeToggle" type="button" aria-label="Switch light or dark theme"><span id="themeIcon" aria-hidden="true">☀️</span></button>
+      <button class="menu-btn" id="menuToggle" type="button" aria-label="Open menu">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="dropdown" id="dropdownMenu">
+    <a href="index.html">Home</a>
+    <a href="about.html">About Us</a>
+    <a href="app.html?mode=signup" class="primary-item">Sign Up</a>
+    <a href="app.html?mode=login">Sign In</a>
+    <a href="mailto:support@nikofy.ng">Contact Support</a>
+  </nav>
+
+  <main>
+    <section class="page-hero">
+      <span class="pill">About Nikofy</span>
+      <h1>Built to Simplify Everyday Digital Services in Nigeria</h1>
+      <p>
+        Launched in 2026, Nikofy brings mobile airtime and data recharges, cable TV and electricity bill payments, gaming top-ups, and multi-asset cryptocurrency wallet management together inside one clean, security-first platform.
+      </p>
+    </section>
+
+    <section class="section">
+      <h2>Our Mission &amp; Platform Approach</h2>
+      <p class="section-lead">
+        Rather than forcing Nigerians to juggle separate apps for utility bills, gaming credits, and digital assets, Nikofy unifies these workflows into a single responsive dashboard backed by clear pricing and layered account protections.
+      </p>
+      <div class="mission-grid">
+        <div class="info-card">
+          <h3>All-in-One Convenience</h3>
+          <p>Access MTN, Glo, and Airtel recharges, DStv/GOtv/StarTimes renewals, Call of Duty Mobile top-ups, and crypto wallet tracking from one account.</p>
+        </div>
+        <div class="info-card">
+          <h3>Security &amp; Verification</h3>
+          <p>Built with tiered KYC verification, transaction passcode authorization, and proactive anti-scam safeguards to protect every user.</p>
+        </div>
+        <div class="info-card">
+          <h3>Localized Support</h3>
+          <p>Designed around how everyday Nigerian users transact, with responsive customer support via email and in-app assistance.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="leadership">
+      <h2>Founders &amp; Leadership</h2>
+      <p class="section-lead">
+        Nikofy was conceived, architected, and built from the ground up by two final-year Microbiology coursemates at Imo State University (IMSU) who share a commitment to practical, accessible technology.
+      </p>
+
+      <div class="founders-grid">
+        <article class="founder-card">
+          <div class="founder-head">
+            <div class="founder-avatar founder" aria-hidden="true">NN</div>
+            <div>
+              <h3 class="founder-name">Nelson Ikenna Nzeribe <span class="founder-alias">(Naylaboi)</span></h3>
+              <p class="founder-role">Founder &amp; Chief Executive Officer</p>
+            </div>
+          </div>
+          <p class="founder-bio">
+            <strong>Nelson Ikenna Nzeribe</strong>, widely recognized across social media as <strong>Naylaboi</strong>, is a final-year Microbiology student at <strong>Imo State University (IMSU)</strong> and the Founder &amp; CEO of Nikofy. Driven by a clear vision to remove the friction of switching between multiple apps for bills, gaming credits, and digital assets, Nelson conceived the original idea for Nikofy and spearheaded its end-to-end development from the ground up.
+          </p>
+          <p class="founder-bio">
+            In addition to guiding product strategy and user experience, he oversees platform architecture, security workflows, and localized service design—ensuring Nikofy remains fast, intuitive, and trustworthy for everyday Nigerian users.
+          </p>
+          <div class="focus-tags">
+            <span>Product Vision</span>
+            <span>Platform Architecture</span>
+            <span>Security &amp; UX</span>
+          </div>
+        </article>
+
+        <article class="founder-card">
+          <div class="founder-head">
+            <div class="founder-avatar cofounder" aria-hidden="true">LC</div>
+            <div>
+              <h3 class="founder-name">Lucky Chimobi Chinedu</h3>
+              <p class="founder-role">Co-Founder</p>
+            </div>
+          </div>
+          <p class="founder-bio">
+            <strong>Lucky Chimobi Chinedu</strong> is a final-year Microbiology student at <strong>Imo State University (IMSU)</strong> and coursemate to Nelson Ikenna Nzeribe. As Co-Founder of Nikofy, Lucky partnered closely with Nelson from the earliest concept stage to translate the vision into a functional, reliable digital services platform.
+          </p>
+          <p class="founder-bio">
+            Collaborating across implementation, iterative testing, and workflow refinement, Lucky played a key role in building and polishing the application—helping ensure every feature delivers practical value with a clean, straightforward customer experience.
+          </p>
+          <div class="focus-tags">
+            <span>Co-Development</span>
+            <span>Quality Assurance</span>
+            <span>Operations</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="transparency">
+      <h2>Corporate Status &amp; Contact</h2>
+      <div class="transparency-box">
+        <p>
+          <strong>Registration Status:</strong> Nikofy is currently operating as an independent Nigerian digital services platform launched in 2026. Formal registration with the Corporate Affairs Commission (CAC) is in progress.
+        </p>
+        <p>
+          <strong>Official Support:</strong> For account inquiries, partnership discussions, or technical assistance, reach our team directly at <a href="mailto:support@nikofy.ng">support@nikofy.ng</a>.
+        </p>
+        <p>
+          <strong>Policies:</strong> Review our <a href="terms.html">Terms of Service</a> and <a href="privacy.html">Privacy Policy</a> for details on platform usage and data protection.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-grid">
+      <div class="about">
+        <h4>Nikofy</h4>
+        <p>Gaming, TV, bills and crypto in one platform.</p>
+      </div>
+      <div>
+        <h4>Services</h4>
+        <a href="index.html#services">Data &amp; airtime</a>
+        <a href="index.html#services">Cable TV</a>
+        <a href="index.html#services">Gaming top-ups</a>
+        <a href="index.html#services">Crypto</a>
+      </div>
+      <div>
+        <h4>Company</h4>
+        <a href="about.html">About Us</a>
+        <a href="index.html#faq">FAQ</a>
+        <a href="terms.html">Terms of Service</a>
+        <a href="privacy.html">Privacy Policy</a>
+      </div>
+      <div>
+        <h4>Account</h4>
+        <a href="app.html?mode=signup">Sign Up</a>
+        <a href="app.html?mode=login">Sign In</a>
+        <a href="mailto:support@nikofy.ng">Contact Support</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>Nikofy &copy; 2026 &mdash; Need help? <a href="mailto:support@nikofy.ng" style="color: var(--primary);">Contact Support</a></p>
+    </div>
+  </footer>
+
+  <script>
+    const root = document.documentElement;
+    const themeToggle = document.getElementById('themeToggle');
+    const menuToggle = document.getElementById('menuToggle');
+    const dropdownMenu = document.getElementById('dropdownMenu');
+    const themeIcon = document.getElementById('themeIcon');
+
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      root.setAttribute('data-theme', 'light');
+    }
+
+    const syncThemeIcon = () => {
+      themeIcon.textContent = root.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙';
+    };
+    syncThemeIcon();
+
+    themeToggle.addEventListener('click', () => {
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      syncThemeIcon();
+    });
+
+    menuToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menuToggle.classList.toggle('open');
+      dropdownMenu.classList.toggle('show');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!dropdownMenu.contains(e.target) && !menuToggle.contains(e.target)) {
+        menuToggle.classList.remove('open');
+        dropdownMenu.classList.remove('show');
+      }
+    });
+
+    const header = document.querySelector('header');
+    addEventListener('scroll', () => header.classList.toggle('scrolled', scrollY > 10), { passive: true });
+  </script>
+</body>
+</html>
